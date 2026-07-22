@@ -189,6 +189,11 @@ input,select{font:inherit}
   font-size:13.5px;font-weight:600;line-height:1.5}
 #live b{color:#9BE7AE}
 #live .tip{display:block;margin-top:6px;font-size:12px;font-weight:500;color:#9AA6A0}
+#bookpick{display:none;gap:6px;padding:8px 12px;background:var(--w);
+  border-bottom:1px solid var(--line);flex-shrink:0}
+#bookpick button{border:1.5px solid var(--line);border-radius:999px;padding:6px 16px;
+  font-size:13px;font-weight:700;color:var(--soft);background:var(--w)}
+#bookpick button.on{background:var(--or);border-color:var(--or);color:#fff}
 #pginfo2{background:var(--w);border-bottom:1px solid var(--line);padding:7px 14px;
   font-size:12px;font-weight:700;color:var(--soft);flex-shrink:0}
 #dl{display:none;background:#0F1A12;color:#fff;padding:12px 14px;flex-shrink:0}
@@ -347,6 +352,17 @@ input,select{font:inherit}
       <div class="chk"><input type="checkbox" id="f-pts"/><label for="f-pts">Her soruda puan yazsın</label></div>
       <div class="chk"><input type="checkbox" id="f-key"/><label for="f-key">Sona cevap anahtarı sayfası</label></div>
 
+      <div class="sec">Kitapçık</div>
+      <div class="f"><label>Kaç kitapçık</label>
+        <select id="f-book">
+          <option value="1" selected>Tek kitapçık</option>
+          <option value="2">A ve B (sorular karışık)</option>
+          <option value="3">A · B · C</option>
+          <option value="4">A · B · C · D</option>
+        </select>
+      </div>
+      <div class="chk"><input type="checkbox" id="f-optic"/><label for="f-optic">Optik cevap kâğıdı ekle (ayrı sayfa)</label></div>
+
       <div class="sec">Sorular · <span id="setcnt">0</span> soru · toplam <span id="ptot">0</span> puan</div>
       <div class="r2">
         <div class="f"><label>Toplam puan</label><input id="f-total" type="number" value="100" oninput="spread()"/></div>
@@ -366,6 +382,7 @@ input,select{font:inherit}
         <button id="b-share" onclick="sharePdf()">📤 Paylaş</button>
         <button id="b-savetest" onclick="saveTestDialog()">💾 Kaydet</button>
       </div>
+      <div id="bookpick"></div>
       <div id="pginfo2"></div>
       <div id="dl">
         <div class="dn" id="dl-name"></div>
@@ -891,7 +908,9 @@ function openTest(t){
     set('f-school',c.school);set('f-lesson',c.lesson);set('f-class',c.cls);
     set('f-topic',c.topic);set('f-teacher',c.teacher);set('f-kind',c.kind);
     set('f-cols',c.cols);set('f-sol',c.sol);set('f-max',c.max);
+    set('f-book',c.book);
     $('f-info').checked=!!c.info;$('f-pts').checked=!!c.pts;$('f-key').checked=!!c.key;
+    $('f-optic').checked=!!c.optic;
   }
   drawTray();
   build();
@@ -1089,6 +1108,17 @@ function headerImage(cfg){
 
 /* ---- ekranda sayfa sayfa önizleme ---- */
 let PAGES=[], HDR='';
+function drawBookPick(active){
+  const el=$('bookpick');
+  if(BOOKS.length<2){ el.style.display='none'; return; }
+  el.style.display='flex'; el.innerHTML='';
+  BOOKS.forEach((b,i)=>{
+    const btn=document.createElement('button');
+    btn.className=i===active?'on':''; btn.textContent=b.letter+' kitapçığı';
+    btn.onclick=()=>{ PAGES=BOOKS[i].pages; drawPages(); drawBookPick(i); $('dl').style.display='none'; };
+    el.appendChild(btn);
+  });
+}
 function drawPages(){
   const host=$('pages'); host.innerHTML='';
   const pct=(v,t)=>(v/t*100)+'%';
@@ -1128,6 +1158,8 @@ function drawPages(){
   let msg=PAGES.length+' sayfa · '+qs.length+' soru · '+
     (ayni ? ('her sayfada '+dag[0]) : ('sayfa başına '+lo+'–'+hi))+' soru';
   if(PAGES.scale<0.99) msg+=' · görsel %'+Math.round(PAGES.scale*100);
+  if(BOOKS.length>1) msg+=' · '+BOOKS.length+' kitapçık';
+  if(CFG&&CFG.optic) msg+=' · optik';
   $('pginfo2').textContent=msg;
 }
 
@@ -1139,23 +1171,45 @@ function cfgNow(){
     teacher:$('f-teacher').value.trim(), kind:$('f-kind').value,
     date:$('f-date').value.trim(), cols:parseInt($('f-cols').value)||1,
     sol:parseInt($('f-sol').value)||0, max:parseInt($('f-max').value)||0,
-    info:$('f-info').checked, pts:$('f-pts').checked, key:$('f-key').checked
+    info:$('f-info').checked, pts:$('f-pts').checked, key:$('f-key').checked,
+    book:parseInt($('f-book').value)||1, optic:$('f-optic').checked
   };
 }
+let CFG=null, BOOKS=[];
+const LET=['A','B','C','D','E','F'];
+
+/* sabit tohumlu karıştırma — aynı kitapçık her seferinde aynı çıksın */
+function shuffleSeeded(arr,seed){
+  const a=arr.slice(); let s=seed>>>0||1;
+  const rnd=()=>{ s=(s*1664525+1013904223)>>>0; return s/4294967296; };
+  for(let i=a.length-1;i>0;i--){ const j=Math.floor(rnd()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+
 function build(){
   try{
     if(!qs.length) return toast('Hiç soru seçilmemiş',true);
     const cfg=cfgNow();
     CFG=cfg;
     HDR=headerImage(cfg);
-    PAGES=layout(qs,cfg);
+
+    /* kitapçıkları hazırla: her biri farklı sıra ama aynı sorular */
+    BOOKS=[];
+    const n=Math.max(1,cfg.book);
+    for(let b=0;b<n;b++){
+      const list = b===0 ? qs.slice() : shuffleSeeded(qs, 97*(b+1)+qs.length);
+      BOOKS.push({ letter: n>1?LET[b]:'', list, pages:layout(list,cfg) });
+    }
+    /* önizlemede ilk kitapçığı göster */
+    PAGES=BOOKS[0].pages;
     drawPages();
+    drawBookPick(0);
     $('dl').style.display='none';
     go('prev');
-    toast(PAGES.length+' sayfalık test hazır');
+    const info = n>1 ? (n+' kitapçık · her biri '+BOOKS[0].pages.length+' sayfa') : (PAGES.length+' sayfa');
+    toast('Test hazır · '+info);
   }catch(err){ toast('Test oluşturulamadı: '+err.message,true); }
 }
-let CFG=null;
 
 /* ═══════ PDF üretimi (jsPDF) ═══════ */
 const JSPDF='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
@@ -1166,14 +1220,20 @@ let pdfReady=false;
   document.head.appendChild(s);
 })();
 
-function makePdf(){
-  if(!pdfReady||!window.jspdf) throw new Error('PDF motoru yüklenemedi');
-  const {jsPDF}=window.jspdf;
-  const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
-
-  PAGES.forEach((pg,i)=>{
-    if(i>0) doc.addPage();
-    if(i===0&&HDR) doc.addImage(HDR,'JPEG',PAGE.m,PAGE.m,PAGE.w-PAGE.m*2,headerH(CFG));
+/* tek kitapçığın sayfalarını mevcut doc'a çizer */
+function drawBook(doc, book, first){
+  const pages=book.pages;
+  pages.forEach((pg,i)=>{
+    if(!(first&&i===0)) doc.addPage();
+    if(i===0){
+      if(HDR) doc.addImage(HDR,'JPEG',PAGE.m,PAGE.m,PAGE.w-PAGE.m*2,headerH(CFG));
+      if(book.letter){
+        doc.setFillColor(255,90,0);
+        doc.roundedRect(PAGE.w-PAGE.m-16, PAGE.m-1, 16, 8, 1.5,1.5,'F');
+        doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(255);
+        doc.text(book.letter+' KİTAPÇIĞI'.slice(0,0)||book.letter, PAGE.w-PAGE.m-8, PAGE.m+4.6, {align:'center'});
+      }
+    }
     pg.items.forEach(it=>{
       doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(17);
       doc.text(it.num+'.', it.x, it.y+4);
@@ -1191,29 +1251,74 @@ function makePdf(){
       }
     });
     doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(150);
-    doc.text((i+1)+' / '+PAGES.length, PAGE.w-PAGE.m, PAGE.h-6, {align:'right'});
+    const foot=(book.letter?book.letter+' · ':'')+(i+1)+' / '+pages.length;
+    doc.text(foot, PAGE.w-PAGE.m, PAGE.h-6, {align:'right'});
   });
-
   if(CFG.teacher){
     doc.setFontSize(9); doc.setTextColor(60);
     doc.text(CFG.teacher, PAGE.w-PAGE.m, PAGE.h-11, {align:'right'});
   }
+}
 
-  if(CFG.key && qs.some(q=>q.ans)){
-    doc.addPage();
-    doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.setTextColor(17);
-    doc.text('CEVAP ANAHTARI', PAGE.w/2, PAGE.m+8, {align:'center'});
-    doc.setLineWidth(0.6); doc.setDrawColor(17);
-    doc.line(PAGE.m,PAGE.m+11,PAGE.w-PAGE.m,PAGE.m+11);
-    const cw=(PAGE.w-PAGE.m*2)/5, ch=12;
-    qs.forEach((q,i)=>{
-      const cx=PAGE.m+(i%5)*cw, cy=PAGE.m+18+Math.floor(i/5)*ch;
-      doc.setDrawColor(140); doc.setLineWidth(0.2);
-      doc.roundedRect(cx+1,cy,cw-2,ch-3,1,1);
-      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(17);
-      doc.text((i+1)+' - '+(q.ans||'__'), cx+cw/2, cy+6, {align:'center'});
-    });
+/* cevap anahtarı sayfası (kitapçığa özel sıra) */
+function drawKey(doc, book){
+  doc.addPage();
+  const ttl='CEVAP ANAHTARI'+(book.letter?' — '+book.letter+' KİTAPÇIĞI':'');
+  doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.setTextColor(17);
+  doc.text(ttl, PAGE.w/2, PAGE.m+8, {align:'center'});
+  doc.setLineWidth(0.6); doc.setDrawColor(17);
+  doc.line(PAGE.m,PAGE.m+11,PAGE.w-PAGE.m,PAGE.m+11);
+  const cw=(PAGE.w-PAGE.m*2)/5, ch=12;
+  book.list.forEach((q,i)=>{
+    const cx=PAGE.m+(i%5)*cw, cy=PAGE.m+18+Math.floor(i/5)*ch;
+    doc.setDrawColor(140); doc.setLineWidth(0.2);
+    doc.roundedRect(cx+1,cy,cw-2,ch-3,1,1);
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(17);
+    doc.text((i+1)+' - '+(q.ans||'__'), cx+cw/2, cy+6, {align:'center'});
+  });
+}
+
+/* optik cevap kâğıdı (boş kabarcıklar) */
+function drawOptic(doc, book){
+  doc.addPage();
+  const ttl='OPTİK CEVAP KÂĞIDI'+(book.letter?' — '+book.letter:'');
+  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(17);
+  doc.text(ttl, PAGE.w/2, PAGE.m+7, {align:'center'});
+  doc.setFontSize(9); doc.setFont('helvetica','normal'); doc.setTextColor(80);
+  doc.text('Ad Soyad: ..............................................    No: ............    Sınıf: ..........',
+    PAGE.m, PAGE.m+15);
+
+  const opts=5, r=1.9, gap=6.2, rowH=8.4;
+  const n=book.list.length;
+  const perCol=Math.ceil(n/ (n>25?2:1));
+  const colW=(PAGE.w-PAGE.m*2)/(n>25?2:1);
+  const top=PAGE.m+24;
+  for(let i=0;i<n;i++){
+    const col=Math.floor(i/perCol), row=i%perCol;
+    const bx=PAGE.m+col*colW, by=top+row*rowH;
+    doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(17);
+    doc.text((i+1)+'.', bx, by+2, {align:'left'});
+    for(let o=0;o<opts;o++){
+      const cx=bx+10+o*gap, cy=by;
+      doc.setDrawColor(120); doc.setLineWidth(0.25);
+      doc.circle(cx,cy,r);
+      doc.setFontSize(6.5); doc.setTextColor(120);
+      doc.text(LET[o], cx, cy+0.9, {align:'center'});
+    }
   }
+}
+
+function makePdf(){
+  if(!pdfReady||!window.jspdf) throw new Error('PDF motoru yüklenemedi');
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({unit:'mm',format:'a4',compress:true});
+  const hasAns=qs.some(q=>q.ans);
+
+  BOOKS.forEach((book,bi)=>{
+    drawBook(doc, book, bi===0);
+    if(CFG.optic) drawOptic(doc, book);
+    if(CFG.key && hasAns) drawKey(doc, book);
+  });
   return doc;
 }
 
