@@ -134,8 +134,9 @@ input,select{font:inherit}
 .lt{flex:1;border:1.5px solid var(--line);border-radius:999px;padding:9px;
   font-size:13.5px;font-weight:700;color:var(--soft);background:var(--w)}
 .lt.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.lfilter{display:flex;gap:6px;padding:9px 12px;overflow-x:auto;flex-shrink:0;background:var(--w);
+.lfilter{display:flex;flex-wrap:wrap;gap:6px;padding:9px 12px;flex-shrink:0;background:var(--w);
   border-bottom:1px solid var(--line)}
+.lfilter .lsearch{flex-basis:100%}
 .fc{border:1.5px solid var(--line);border-radius:999px;padding:5px 12px;font-size:12.5px;
   font-weight:600;white-space:nowrap;background:var(--w);color:var(--ink)}
 .fc.on{background:var(--or);border-color:var(--or);color:#fff}
@@ -164,6 +165,12 @@ input,select{font:inherit}
 .tb-open{background:rgba(255,90,0,.12);color:var(--or)}
 .tb-del{background:#FDECEA;color:#C0392B}
 .lempty{text-align:center;color:var(--soft);font-size:13.5px;padding:40px 20px}
+.lsearch{width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:10px;
+  outline:none;font-size:14px;background:var(--w)}
+.lsearch:focus{border-color:var(--cy)}
+.selbar{display:flex;gap:8px;align-items:center}
+.selall{border:1.5px solid var(--line);border-radius:11px;padding:11px 13px;font-size:12.5px;
+  font-weight:700;color:var(--soft);background:var(--w);white-space:nowrap}
 #modal{position:fixed;inset:0;background:rgba(17,20,24,.55);z-index:800;display:none;
   align-items:flex-end}
 #modal.on{display:flex}
@@ -362,6 +369,7 @@ input,select{font:inherit}
         </select>
       </div>
       <div class="chk"><input type="checkbox" id="f-optic"/><label for="f-optic">Optik cevap kâğıdı ekle (ayrı sayfa)</label></div>
+      <div class="chk"><input type="checkbox" id="f-qr"/><label for="f-qr">Sınav başlığına QR kod ekle</label></div>
 
       <div class="sec">Sorular · <span id="setcnt">0</span> soru · toplam <span id="ptot">0</span> puan</div>
       <div class="r2">
@@ -802,7 +810,7 @@ async function saveBank(){
     });
 }
 
-let bankItems=[], testItems=[], libMode='bank', libFilter='', bankSel=new Set();
+let bankItems=[], testItems=[], libMode='bank', libFilter='', libQuery='', bankSel=new Set();
 
 async function refreshLib(){
   bankItems=await DB.all('bank');
@@ -825,15 +833,29 @@ function drawLib(){
   if(libMode==='bank'){
     const lessons=[...new Set(bankItems.map(q=>q.lesson))].sort();
     filt.innerHTML='';
+    const box=document.createElement('input');
+    box.className='lsearch'; box.placeholder='🔍 Ders veya konu ara…'; box.value=libQuery;
+    box.oninput=()=>{ libQuery=box.value; drawLibBody(); };
+    filt.appendChild(box);
     const mk=(txt,val)=>{
       const b=document.createElement('button');
       b.className='fc'+(libFilter===val?' on':''); b.textContent=txt;
       b.onclick=()=>{libFilter=libFilter===val?'':val;drawLib();}; return b;
     };
     if(lessons.length){ filt.appendChild(mk('Tümü','')); lessons.forEach(l=>filt.appendChild(mk(l,l))); }
-    filt.style.display=lessons.length?'flex':'none';
+    filt.style.display='flex';
+    drawLibBody(); return;
+  }
+  drawTestBody(); return;
+}
 
-    const shown=bankItems.filter(q=>!libFilter||q.lesson===libFilter);
+function drawLibBody(){
+  const body=$('lbody'), foot=$('lfoot');
+  const q=libQuery.trim().toLowerCase();
+  const shown=bankItems.filter(x=>
+    (!libFilter||x.lesson===libFilter) &&
+    (!q || (x.lesson+' '+x.topic).toLowerCase().includes(q)));
+  shownIds=shown.map(x=>x.id);
     if(!shown.length){ body.innerHTML='<div class="lempty">Henüz kayıtlı soru yok.<br/>Bir test hazırlarken “Soruları bankaya kaydet” de.</div>'; foot.style.display='none'; return; }
     const groups={};
     shown.forEach(q=>{const k=q.lesson+' · '+q.topic;(groups[k]=groups[k]||[]).push(q);});
@@ -855,10 +877,16 @@ function drawLib(){
     });
     if(bankSel.size){
       foot.style.display='block';
-      foot.innerHTML='<button class="big" style="margin:0" onclick="useBank()">'+
-        bankSel.size+' soruyu teste ekle →</button>';
+      const total=bankItems.filter(x=>!libFilter||x.lesson===libFilter).length;
+      foot.innerHTML='<div class="selbar"><button class="selall" onclick="selAllBank()">'+
+        (bankSel.size>=shownIds.length&&shownIds.length?'Seçimi kaldır':'Görünenleri seç')+'</button>'+
+        '<button class="big" style="margin:0;flex:1" onclick="useBank()">'+
+        bankSel.size+' soruyu teste ekle →</button></div>';
     } else foot.style.display='none';
-  } else {
+}
+
+function drawTestBody(){
+  const filt=$('lfilter'), body=$('lbody'), foot=$('lfoot');
     filt.style.display='none'; foot.style.display='none';
     if(!testItems.length){ body.innerHTML='<div class="lempty">Henüz kayıtlı test yok.<br/>Bir test oluşturduktan sonra “Kaydet” de.</div>'; return; }
     body.innerHTML='';
@@ -872,7 +900,13 @@ function drawLib(){
       del.onclick=async()=>{ if(confirm('“'+t.name+'” silinsin mi?')){ await DB.del('tests',t.id); await refreshLib(); drawLib(); } };
       r.append(open,del); body.appendChild(r);
     });
-  }
+}
+
+let shownIds=[];
+function selAllBank(){
+  if(bankSel.size>=shownIds.length && shownIds.length){ bankSel.clear(); }
+  else shownIds.forEach(id=>bankSel.add(id));
+  drawLib();
 }
 
 function useBank(){
@@ -910,7 +944,7 @@ function openTest(t){
     set('f-cols',c.cols);set('f-sol',c.sol);set('f-max',c.max);
     set('f-book',c.book);
     $('f-info').checked=!!c.info;$('f-pts').checked=!!c.pts;$('f-key').checked=!!c.key;
-    $('f-optic').checked=!!c.optic;
+    $('f-optic').checked=!!c.optic;$('f-qr').checked=!!c.qr;
   }
   drawTray();
   build();
@@ -1172,7 +1206,7 @@ function cfgNow(){
     date:$('f-date').value.trim(), cols:parseInt($('f-cols').value)||1,
     sol:parseInt($('f-sol').value)||0, max:parseInt($('f-max').value)||0,
     info:$('f-info').checked, pts:$('f-pts').checked, key:$('f-key').checked,
-    book:parseInt($('f-book').value)||1, optic:$('f-optic').checked
+    book:parseInt($('f-book').value)||1, optic:$('f-optic').checked, qr:$('f-qr').checked
   };
 }
 let CFG=null, BOOKS=[];
@@ -1220,6 +1254,107 @@ let pdfReady=false;
   document.head.appendChild(s);
 })();
 
+
+/* ═══════ Küçük QR kodlayıcı (byte modu, EC seviyesi L/M) ═══════
+   Harici kütüphane yok; internet olmadan da çalışır. */
+const QR=(function(){
+  const EXP=new Array(256),LOG=new Array(256);
+  for(let i=0,x=1;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&256)x^=285;}
+  const mul=(a,b)=>a&&b?EXP[(LOG[a]+LOG[b])%255]:0;
+  function rsGen(n){let p=[1];for(let i=0;i<n;i++){const np=new Array(p.length+1).fill(0);
+    for(let j=0;j<p.length;j++){np[j]^=mul(p[j],EXP[i]);np[j+1]^=p[j];}p=np;}return p;}
+  function rsEnc(data,n){const gen=rsGen(n);const res=data.concat(new Array(n).fill(0));
+    for(let i=0;i<data.length;i++){const c=res[i];if(c)for(let j=0;j<gen.length;j++)res[i+j]^=mul(gen[j],c);}
+    return res.slice(data.length);}
+  /* sürüm 1-10, EC seviyesi M — (toplam kod sözcüğü, ec/blok, blok sayısı, veri kapasitesi byte) */
+  const CAP=[ // [ver, dataCodewords, ecPerBlock, blocks]
+    [1,16,10,1],[2,28,16,1],[3,44,26,1],[4,64,18,2],[5,86,24,2],
+    [6,108,16,4],[7,124,18,4],[8,154,22,2],[9,182,22,3],[10,216,26,4]];
+  function pick(len){
+    for(const c of CAP){ if(len+3<=c[1]) return c; } return null;
+  }
+  function bits(data){
+    const c=pick(data.length); if(!c) throw new Error('QR: veri çok uzun');
+    const [ver,dcw,ecw,blocks]=c;
+    let bs=[]; const push=(v,n)=>{for(let i=n-1;i>=0;i--)bs.push((v>>i)&1);};
+    push(4,4); // byte mode
+    const cntBits = ver<10?8:16; push(data.length,cntBits);
+    for(const b of data) push(b,8);
+    push(0,4); while(bs.length%8) bs.push(0);
+    const codes=[]; for(let i=0;i<bs.length;i+=8){let v=0;for(let j=0;j<8;j++)v=(v<<1)|bs[i+j];codes.push(v);}
+    const pad=[236,17]; let pi=0; while(codes.length<dcw){codes.push(pad[pi++%2]);}
+    // bloklara böl
+    const perBlock=Math.floor(dcw/blocks), extra=dcw%blocks;
+    const dBlocks=[],eBlocks=[]; let idx=0;
+    for(let b=0;b<blocks;b++){
+      const sz=perBlock+(b>=blocks-extra?1:0);
+      const d=codes.slice(idx,idx+sz); idx+=sz;
+      dBlocks.push(d); eBlocks.push(rsEnc(d,ecw));
+    }
+    // serpiştir
+    const out=[]; const maxD=Math.max(...dBlocks.map(b=>b.length));
+    for(let i=0;i<maxD;i++)for(const b of dBlocks)if(i<b.length)out.push(b[i]);
+    for(let i=0;i<ecw;i++)for(const b of eBlocks)out.push(b[i]);
+    return {ver,bytes:out};
+  }
+  function matrix(enc){
+    const {ver,bytes}=enc; const size=17+ver*4;
+    const m=Array.from({length:size},()=>new Array(size).fill(null));
+    const res=(r,c)=>r>=0&&r<size&&c>=0&&c<size;
+    function finder(r,c){for(let i=-1;i<=7;i++)for(let j=-1;j<=7;j++){
+      if(!res(r+i,c+j))continue;
+      const on=(i>=0&&i<=6&&(j===0||j===6))||(j>=0&&j<=6&&(i===0||i===6))||(i>=2&&i<=4&&j>=2&&j<=4);
+      m[r+i][c+j]=on?1:0;}}
+    finder(0,0);finder(0,size-7);finder(size-7,0);
+    // timing
+    for(let i=8;i<size-8;i++){if(m[6][i]===null)m[6][i]=i%2===0?1:0;if(m[i][6]===null)m[i][6]=i%2===0?1:0;}
+    // hizalama (ver>=2)
+    if(ver>=2){const p=size-7;[[p,p]].forEach(([ar,ac])=>{for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+      const on=Math.max(Math.abs(i),Math.abs(j))!==1;m[ar+i][ac+j]=on?1:0;}});}
+    m[size-8][8]=1; // dark module
+    // format bilgi alanları rezerve
+    const reserve=(r,c)=>{if(m[r][c]===null)m[r][c]=0;};
+    for(let i=0;i<9;i++){reserve(8,i);reserve(i,8);}
+    for(let i=size-8;i<size;i++){reserve(8,i);reserve(i,8);}
+    // veri yerleştir
+    let bi=0; const bit=()=>{const by=bytes[bi>>3];const b=(by>>(7-(bi&7)))&1;bi++;return b;};
+    let up=true;
+    for(let col=size-1;col>0;col-=2){
+      if(col===6)col--;
+      for(let k=0;k<size;k++){
+        const row=up?size-1-k:k;
+        for(let c=0;c<2;c++){const cc=col-c;
+          if(m[row][cc]===null){let v=bi<bytes.length*8?bit():0;
+            if((row+cc)%2===0)v^=1; // mask 0
+            m[row][cc]=v;}}
+      }
+      up=!up;
+    }
+    // format bits (EC=M=00, mask=0 -> 101010000010010)
+    const fmt=[1,0,1,0,1,0,0,0,0,0,1,0,0,1,0];
+    for(let i=0;i<6;i++)m[8][i]=fmt[i];
+    m[8][7]=fmt[6];m[8][8]=fmt[7];m[7][8]=fmt[8];
+    for(let i=9;i<15;i++)m[14-i][8]=fmt[i];
+    for(let i=0;i<7;i++)m[size-1-i][8]=fmt[i];
+    for(let i=7;i<15;i++)m[8][size-15+i]=fmt[i];
+    return m;
+  }
+  return {make:txt=>{
+    const data=Array.from(new TextEncoder().encode(txt));
+    return matrix(bits(data));
+  }};
+})();
+
+/* QR'ı jsPDF'e çiz (mm) */
+function drawQR(doc,text,x,y,size){
+  try{
+    const m=QR.make(text); const n=m.length; const s=size/n;
+    doc.setFillColor(0,0,0);
+    for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(m[r][c])doc.rect(x+c*s,y+r*s,s+0.02,s+0.02,'F');
+    return true;
+  }catch(e){ return false; }
+}
+
 /* tek kitapçığın sayfalarını mevcut doc'a çizer */
 function drawBook(doc, book, first){
   const pages=book.pages;
@@ -1231,7 +1366,11 @@ function drawBook(doc, book, first){
         doc.setFillColor(255,90,0);
         doc.roundedRect(PAGE.w-PAGE.m-16, PAGE.m-1, 16, 8, 1.5,1.5,'F');
         doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(255);
-        doc.text(book.letter+' KİTAPÇIĞI'.slice(0,0)||book.letter, PAGE.w-PAGE.m-8, PAGE.m+4.6, {align:'center'});
+        doc.text(book.letter, PAGE.w-PAGE.m-8, PAGE.m+4.6, {align:'center'});
+      }
+      if(CFG.qr){
+        const tag=[(CFG.lesson||'test'),(book.letter||'-'),book.list.length+'s',(CFG.date||'')].join('|');
+        drawQR(doc,tag,PAGE.w-PAGE.m-13,PAGE.m+(book.letter?9:0),13);
       }
     }
     pg.items.forEach(it=>{
@@ -1287,6 +1426,14 @@ function drawOptic(doc, book){
   doc.setFontSize(9); doc.setFont('helvetica','normal'); doc.setTextColor(80);
   doc.text('Ad Soyad: ..............................................    No: ............    Sınıf: ..........',
     PAGE.m, PAGE.m+15);
+  /* kitapçık + soru sayısını taşıyan QR — okutunca hangi kitapçık olduğu belli olur */
+  const tag=[(CFG.lesson||'test'),(book.letter||'-'),book.list.length+'s',
+    (CFG.date||'')].join('|');
+  const qs=18;
+  if(drawQR(doc,tag,PAGE.w-PAGE.m-qs,PAGE.m-2,qs)){
+    doc.setFontSize(6); doc.setTextColor(140);
+    doc.text(book.letter?book.letter+' kitapçığı':'kimyamed', PAGE.w-PAGE.m-qs/2, PAGE.m+qs, {align:'center'});
+  }
 
   const opts=5, r=1.9, gap=6.2, rowH=8.4;
   const n=book.list.length;
