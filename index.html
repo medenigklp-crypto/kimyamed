@@ -382,6 +382,12 @@ input,select,textarea{font:inherit}
 .pg .pn{position:absolute;font:700 2.4vw/1 var(--mono);color:#111}
 @media(min-width:560px){.pg .pn{font-size:13px}}
 .pg .sl{position:absolute;border-bottom:1px dashed #bbb}
+.pg .sl.solid{border-bottom-style:solid;border-bottom-color:#aaa}
+.pg .vs{position:absolute;width:0;border-left:1px dashed #c4c4c4}
+.pg .vs.solid{border-left-style:solid;border-left-color:#bbb}
+.pg .gt{position:absolute;font-size:7px;color:#aaa;font-family:var(--body);
+  white-space:nowrap;transform:rotate(90deg) translate(-50%,-50%);transform-origin:left top;
+  letter-spacing:.04em}
 .pg .pf{position:absolute;right:5%;bottom:2%;font-size:9px;color:#b0b0b0;font-family:var(--mono)}
 
 /* ---------- uyarı ---------- */
@@ -617,7 +623,12 @@ input,select,textarea{font:inherit}
       <div class="sec">Sayfa düzeni</div>
       <div class="r2">
         <div class="f"><label>Sütun</label>
-          <select id="f-cols"><option value="1">Tek sütun</option><option value="2" selected>İki sütun</option></select>
+          <select id="f-cols">
+            <option value="1">Tek sütun</option>
+            <option value="2" selected>İki sütun</option>
+            <option value="3">Üç sütun</option>
+            <option value="4">Dört sütun</option>
+          </select>
         </div>
         <div class="f"><label>Sayfa başına üst sınır</label>
           <select id="f-max">
@@ -628,6 +639,25 @@ input,select,textarea{font:inherit}
             <option value="6">En fazla 6</option>
           </select>
         </div>
+      </div>
+      <div class="r2">
+        <div class="f"><label>Sorular arası çizgi</label>
+          <select id="f-sep">
+            <option value="yok">Yok</option>
+            <option value="kesik" selected>Noktalı</option>
+            <option value="duz">Düz</option>
+          </select>
+        </div>
+        <div class="f"><label>Sütun arası çizgi</label>
+          <select id="f-vsep">
+            <option value="yok">Yok</option>
+            <option value="kesik">Noktalı</option>
+            <option value="duz" selected>Düz</option>
+          </select>
+        </div>
+      </div>
+      <div class="f"><label>Sütun arasına yazı (isteğe bağlı)</label>
+        <input id="f-gutter" placeholder="Örn. A. Yılmaz · Kimya"/>
       </div>
       <div class="f"><label>Her sorudan sonra çözüm boşluğu</label>
         <select id="f-sol">
@@ -1177,7 +1207,7 @@ function fillSettings(){
   drawEditBar();
   if(!$('f-date').value) $('f-date').value=new Date().toLocaleDateString('tr-TR');
   spread();
-  ['f-cols','f-max','f-sol','f-info','f-school','f-lesson','f-teacher','f-class','f-book'].forEach(id=>{
+  ['f-cols','f-max','f-sol','f-info','f-school','f-lesson','f-teacher','f-class','f-book','f-sep','f-vsep','f-gutter'].forEach(id=>{
     const e=$(id); if(e && !e._w){ e._w=1;
       e.addEventListener('change',()=>{ preview(); saveTmpl(); });
       e.addEventListener('input',saveTmpl);
@@ -1629,7 +1659,8 @@ function renderQuestion(q,colWmm,pic){
 /* metin tabanlı soruları, basılacak sütun genişliğine göre yeniden üret */
 function colWidthMm(cfg){
   const W=PAGE.w-PAGE.m*2;
-  return cfg.cols===2 ? (W-GAP)/2 : W;
+  const n=Math.max(1,cfg.cols||1);
+  return (W-GAP*(n-1))/n;
 }
 async function reflowText(cfg){
   const cw=colWidthMm(cfg);
@@ -1946,7 +1977,7 @@ function openTest(t,edit){
     set('f-school',c.school);set('f-lesson',c.lesson);set('f-class',c.cls);
     set('f-topic',c.topic);set('f-teacher',c.teacher);set('f-kind',c.kind);
     set('f-cols',c.cols);set('f-sol',c.sol);set('f-max',c.max);
-    set('f-book',c.book);
+    set('f-book',c.book);set('f-sep',c.sep);set('f-vsep',c.vsep);set('f-gutter',c.gutter);
     $('f-info').checked=!!c.info;$('f-pts').checked=!!c.pts;$('f-key').checked=!!c.key;
     $('f-optic').checked=!!c.optic;$('f-qr').checked=!!c.qr;
   }
@@ -1999,15 +2030,22 @@ function colK(slice,avail,colW,cfg){
   const nat=slice.reduce((a,q)=>a+colW*(q.h/q.w),0);
   return Math.min(1,room/nat);
 }
+function splitCols(group,n){
+  const per=Math.ceil(group.length/n), out=[];
+  for(let c=0;c<n;c++) out.push(group.slice(c*per,(c+1)*per));
+  return out;
+}
 function pageK(group,avail,colW,cfg){
-  if(cfg.cols===2){
-    const half=Math.ceil(group.length/2);
-    const a=colK(group.slice(0,half),avail,colW,cfg);
-    const b=colK(group.slice(half),avail,colW,cfg);
-    if(a===null||b===null) return null;
-    return Math.min(a,b);
+  const n=Math.max(1,cfg.cols||1);
+  if(n===1) return colK(group,avail,colW,cfg);
+  const parts=splitCols(group,n);
+  let k=1;
+  for(const p of parts){
+    const v=colK(p,avail,colW,cfg);
+    if(v===null) return null;
+    k=Math.min(k,v);
   }
-  return colK(group,avail,colW,cfg);
+  return k;
 }
 
 /* gerçek boyutta, sığdığı kadar doldur */
@@ -2049,9 +2087,7 @@ function place(groups,K,cfg,colW){
   groups.forEach((grp,pi)=>{
     const top=topOf(pi,cfg);
     const pg={items:[],count:0};
-    const cols=cfg.cols===2
-      ? [grp.slice(0,Math.ceil(grp.length/2)), grp.slice(Math.ceil(grp.length/2))]
-      : [grp];
+    const cols=splitCols(grp,Math.max(1,cfg.cols||1));
     cols.forEach((c,ci)=>{
       let y=top;
       c.forEach(q=>{
@@ -2068,7 +2104,7 @@ function place(groups,K,cfg,colW){
 
 function layout(list,cfg){
   const W=PAGE.w-PAGE.m*2;
-  const colW=cfg.cols===2?(W-GAP)/2:W;
+  const colW=colWidthMm(cfg);
 
   /* 1) gerçek boyutta doldur */
   const nat=packNatural(list,cfg,colW);
@@ -2180,13 +2216,37 @@ function drawPages(){
       im.style.cssText='left:'+pct(it.x,PAGE.w)+';top:'+pct(it.y+TITLE_H,PAGE.h)+
         ';width:'+pct(it.w,PAGE.w)+'';
       el.appendChild(im);
-      if(it.sol>0){
-        const s=document.createElement('div'); s.className='sl';
+      if(it.sol>0 && CFG && CFG.sep!=='yok'){
+        const s=document.createElement('div'); s.className='sl'+(CFG.sep==='duz'?' solid':'');
         s.style.cssText='left:'+pct(it.x,PAGE.w)+';top:'+pct(it.y+TITLE_H+it.h+it.sol-1,PAGE.h)+
           ';width:'+pct(it.colW,PAGE.w)+'';
         el.appendChild(s);
       }
     });
+    /* sütun ayırıcı ve orta yazı */
+    const nc=Math.max(1,(CFG&&CFG.cols)||1);
+    if(nc>1 && CFG && (CFG.vsep!=='yok'||CFG.gutter)){
+      const cw=colWidthMm(CFG);
+      const top=(i===0)?PAGE.m+headerH(CFG):PAGE.m;
+      const bot=PAGE.h-PAGE.m-4;
+      for(let c=1;c<nc;c++){
+        const gx=PAGE.m+c*(cw+GAP)-GAP/2;
+        if(CFG.vsep!=='yok'){
+          const v=document.createElement('div');
+          v.className='vs'+(CFG.vsep==='duz'?' solid':'');
+          v.style.cssText='left:'+pct(gx,PAGE.w)+';top:'+pct(top,PAGE.h)+
+            ';height:'+pct(bot-top,PAGE.h)+'';
+          el.appendChild(v);
+        }
+        if(CFG.gutter && c===Math.ceil(nc/2)){
+          const g=document.createElement('div'); g.className='gt';
+          g.textContent=CFG.gutter;
+          g.style.cssText='left:'+pct(gx,PAGE.w)+';top:'+pct((top+bot)/2,PAGE.h)+'';
+          el.appendChild(g);
+        }
+      }
+    }
+
     const f=document.createElement('div'); f.className='pf';
     f.textContent=(i+1)+' / '+PAGES.length;
     el.appendChild(f);
@@ -2211,6 +2271,7 @@ function cfgNow(){
     teacher:$('f-teacher').value.trim(), kind:$('f-kind').value,
     date:$('f-date').value.trim(), cols:parseInt($('f-cols').value)||1,
     sol:parseInt($('f-sol').value)||0, max:parseInt($('f-max').value)||0,
+    sep:$('f-sep').value, vsep:$('f-vsep').value, gutter:$('f-gutter').value.trim(),
     info:$('f-info').checked, pts:$('f-pts').checked, key:$('f-key').checked,
     book:parseInt($('f-book').value)||1, optic:$('f-optic').checked, qr:$('f-qr').checked
   };
@@ -2388,14 +2449,35 @@ function drawBook(doc, book, first){
         doc.text('('+(it.q.pt||0)+' puan)', it.x+it.colW, it.y+4, {align:'right'});
       }
       doc.addImage(it.q.img,'JPEG',it.x,it.y+TITLE_H,it.w,it.h);
-      if(it.sol>0){
-        doc.setDrawColor(170); doc.setLineWidth(0.2);
-        if(doc.setLineDashPattern) doc.setLineDashPattern([1.2,1.2],0);
+      if(it.sol>0 && CFG.sep!=='yok'){
+        doc.setDrawColor(170); doc.setLineWidth(CFG.sep==='duz'?0.25:0.2);
+        if(doc.setLineDashPattern && CFG.sep==='kesik') doc.setLineDashPattern([1.2,1.2],0);
         const ly=it.y+TITLE_H+it.h+it.sol-1;
         doc.line(it.x,ly,it.x+it.colW,ly);
         if(doc.setLineDashPattern) doc.setLineDashPattern([],0);
       }
     });
+    /* sütun ayırıcıları ve aradaki yazı */
+    const nc=Math.max(1,CFG.cols||1);
+    if(nc>1 && (CFG.vsep!=='yok' || CFG.gutter)){
+      const cw=colWidthMm(CFG);
+      const top=(i===0)?PAGE.m+headerH(CFG):PAGE.m;
+      const bot=PAGE.h-PAGE.m-4;
+      for(let c=1;c<nc;c++){
+        const gx=PAGE.m+c*(cw+GAP)-GAP/2;
+        if(CFG.vsep!=='yok'){
+          doc.setDrawColor(190); doc.setLineWidth(CFG.vsep==='duz'?0.25:0.2);
+          if(doc.setLineDashPattern && CFG.vsep==='kesik') doc.setLineDashPattern([1,1.4],0);
+          doc.line(gx,top,gx,bot);
+          if(doc.setLineDashPattern) doc.setLineDashPattern([],0);
+        }
+        if(CFG.gutter && c===Math.ceil(nc/2)){
+          doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(150);
+          doc.text(CFG.gutter, gx+1.6, (top+bot)/2, {angle:90, align:'center'});
+        }
+      }
+    }
+
     doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(150);
     const foot=(book.letter?book.letter+' · ':'')+(i+1)+' / '+pages.length;
     doc.text(foot, PAGE.w-PAGE.m, PAGE.h-6, {align:'right'});
