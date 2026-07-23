@@ -762,7 +762,13 @@ async function addFiles(files,kind){
       }
     }catch(err){ toast('"'+f.name+'" açılamadı',true); }
   }
-  if(docs.length){ active=docs[docs.length-1]; pageNo=1; drawFiles(); go('view'); await fitPage(); }
+  if(docs.length){
+    active=docs[docs.length-1]; pageNo=1; drawFiles(); go('view'); await fitPage();
+    if(active.kind==='img' && cleanLv===0 && !window._cleanHint){
+      window._cleanHint=1;
+      setTimeout(()=>toast('İpucu: fotoğraf sararıksa üstteki ✨ Temizle düğmesine bas'),900);
+    }
+  }
   $('in-pdf').value=''; $('in-img').value='';
 }
 
@@ -799,7 +805,7 @@ async function fitPage(){
 }
 async function render(){
   if(!active) return;
-  const cv=$('page'), c=cv.getContext('2d'), q=quality();
+  const cv=$('page'), c=cv.getContext('2d',{willReadFrequently:true}), q=quality();
   const rot=active.rot||0;
   if(active.kind==='pdf'){
     const p=await active.pdf.getPage(pageNo);
@@ -827,6 +833,7 @@ async function render(){
     c.drawImage(im,-dw/2,-dh/2,dw,dh);
     c.restore();
   }
+  if(cleanLv>0){ try{ cleanDoc(cv,cleanLv); }catch(_){} }
   ratio=cv.width/parseFloat(cv.style.width);
   $('pginfo').textContent=pageNo+' / '+active.pages;
   $('zminfo').textContent='%'+Math.round(scale/fit*100);
@@ -921,9 +928,10 @@ function toggleClean(){
   b.classList.toggle('on',cleanLv>0);
   b.classList.toggle('hard',cleanLv===2);
   b.textContent = cleanLv===0 ? '✨ Temizle' : (cleanLv===1 ? '✨ Normal' : '✨ Güçlü');
-  toast(cleanLv===0 ? 'Temizleme kapalı — özgün görüntü alınır'
+  toast(cleanLv===0 ? 'Temizleme kapalı'
        : cleanLv===1 ? 'Temizleme açık — sararma ve gölge kalkar'
        : 'Güçlü temizleme — soluk baskı ve kurşun kalem için');
+  render();
 }
 
 function cleanDoc(cv,lv){
@@ -945,16 +953,22 @@ function cleanDoc(cv,lv){
 
   const A=ctx.getImageData(0,0,w,h), B=bc.getImageData(0,0,w,h);
   const d=A.data, e=B.data;
-  const LO=set.lo, HI=set.hi, SPAN=(HI-LO)*255;   /* kontrast penceresi */
+  const LO=set.lo, HI=set.hi, SPAN=(HI-LO)*255;
+
+  /* kontrast eğrisi için 256'lık arama tablosu — piksel başına hesabı azaltır */
+  const LUT=new Uint8Array(256);
+  for(let k=0;k<256;k++){
+    let v=(k-LO*255)/SPAN*255;
+    LUT[k]= v<0?0:(v>255?255:v);
+  }
 
   for(let i=0;i<d.length;i+=4){
-    const g  = d[i]*0.299 + d[i+1]*0.587 + d[i+2]*0.114;
-    const bgv= Math.max(1, e[i]*0.299 + e[i+1]*0.587 + e[i+2]*0.114);
-    let n = g/bgv*255;                 /* arka planı 255'e sabitler */
-    if(n>255) n=255;
-    n = (n - LO*255) / SPAN * 255;     /* kontrastı aç */
-    n = n<0?0:(n>255?255:n);
-    d[i]=d[i+1]=d[i+2]=n;
+    const g  = (d[i]*77 + d[i+1]*150 + d[i+2]*29) >> 8;   /* tamsayı parlaklık */
+    let  bgv = (e[i]*77 + e[i+1]*150 + e[i+2]*29) >> 8;
+    if(bgv<1) bgv=1;
+    let r=(g*255/bgv)|0; if(r>255) r=255;               /* arka plana böl */
+    const v=LUT[r];
+    d[i]=d[i+1]=d[i+2]=v;
   }
   ctx.putImageData(A,0,0);
 }
@@ -979,7 +993,6 @@ function grab(x,y,w,h){
   c.imageSmoothingQuality='high';
   c.fillStyle='#fff'; c.fillRect(0,0,t.width,t.height);
   c.drawImage(cv,sx,sy,sw,sh,PAD,PAD,dw,dh);
-  if(cleanLv>0){ try{ cleanDoc(t,cleanLv); }catch(_){} }
   qs.push({id:Date.now()+Math.random(), img:t.toDataURL('image/jpeg',.88),
            w:t.width, h:t.height, pt:0, ans:''});
   drawTray();
