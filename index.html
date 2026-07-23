@@ -124,14 +124,25 @@ input,select,textarea{font:inherit}
 
 /* ---------- 2. ekran: görüntüleyici ---------- */
 #bar{background:var(--w);border-bottom:1px solid var(--line);flex-shrink:0}
-.brow{display:flex;align-items:center;gap:6px;padding:7px 10px;overflow-x:auto}
+.brow{display:flex;align-items:center;gap:6px;padding:7px 10px}
 .brow+.brow{border-top:1px solid var(--bg)}
+.brow.nav .gap{flex:1}
+.brow.tools{flex-wrap:wrap;gap:7px}
+.brow.fine{gap:8px;background:var(--bg)}
+.brow.fine input[type=range]{flex:1;min-width:0;accent-color:var(--or);height:26px}
+.brow.fine .bb{padding:8px 11px}
+#skew.on{background:var(--cy);color:#fff;box-shadow:0 2px 8px rgba(23,162,214,.28)}
+.brow.tools .bb{flex:1 1 auto;min-width:0;text-align:center}
+#files{overflow-x:auto}
 .bb{background:var(--bg);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700;
   color:var(--ink2);white-space:nowrap;flex-shrink:0;transition:.13s}
 .bb:active{transform:scale(.94)}
 .bb.on{background:var(--or);color:#fff;box-shadow:0 2px 8px rgba(255,90,0,.26)}
 #clean.on{background:var(--gr);color:#fff;box-shadow:0 2px 8px rgba(46,158,79,.28)}
-#clean.hard{background:var(--ink);box-shadow:0 2px 8px rgba(14,26,23,.3)}
+#clean.hard{background:var(--ink);color:#fff;box-shadow:0 2px 8px rgba(14,26,23,.3)}
+@media(max-width:380px){
+  .brow.tools .bb{font-size:12px;padding:9px 8px}
+}
 .bb:disabled{opacity:.35}
 .info{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--ink2);
   min-width:64px;text-align:center;flex-shrink:0;letter-spacing:.01em}
@@ -441,18 +452,31 @@ input,select,textarea{font:inherit}
     <div class="scr" id="s-view">
       <div id="bar">
         <div class="brow" id="files"></div>
-        <div class="brow">
+        <div class="brow nav">
           <button class="bb" id="pg-" onclick="turn(-1)">◀</button>
           <span class="info" id="pginfo">— / —</span>
           <button class="bb" id="pg+" onclick="turn(1)">▶</button>
+          <span class="gap"></span>
           <button class="bb" onclick="zoom(-1)">−</button>
           <span class="info" id="zminfo">%100</span>
           <button class="bb" onclick="zoom(1)">+</button>
+        </div>
+        <div class="brow tools">
           <button class="bb on" id="mode" onclick="mode()">✂️ Seç</button>
-          <button class="bb" id="rot" onclick="rotate()">⟳</button>
+          <button class="bb" id="rot" onclick="rotate()">⟳ Döndür</button>
+          <button class="bb" id="skew" onclick="toggleSkew()">⤢ Düzelt</button>
           <button class="bb" id="clean" onclick="toggleClean()">✨ Temizle</button>
           <button class="bb" id="undo" onclick="undo()" disabled>↩︎</button>
         </div>
+      </div>
+      <div class="brow fine" id="finerow" style="display:none">
+        <button class="bb" onclick="nudge(-0.5)">−</button>
+        <input id="fineval" type="range" min="-12" max="12" step="0.5" value="0"
+               oninput="setFine(this.value)"/>
+        <button class="bb" onclick="nudge(0.5)">+</button>
+        <span class="info" id="fineinfo">0.0°</span>
+        <button class="bb" onclick="autoSkew()">Otomatik</button>
+        <button class="bb" onclick="setFine(0)">Sıfırla</button>
       </div>
       <div id="stage">
         <div id="wrap"><canvas id="page"></canvas><div id="veil"></div><div id="box"></div></div>
@@ -778,7 +802,7 @@ function drawFiles(){
     const b=document.createElement('button');
     b.className='ftab'+(active&&active.id===d.id?' on':'');
     b.textContent=(d.kind==='pdf'?'📄 ':'🖼 ')+(d.name.length>18?d.name.slice(0,16)+'…':d.name);
-    b.onclick=async()=>{active=d;pageNo=1;drawFiles();await fitPage();};
+    b.onclick=async()=>{active=d;pageNo=1;drawFiles();await fitPage();syncFine();};
     w.appendChild(b);
   });
   const add=document.createElement('button');
@@ -832,6 +856,28 @@ async function render(){
     const dw=swap?cv.height:cv.width, dh=swap?cv.width:cv.height;
     c.drawImage(im,-dw/2,-dh/2,dw,dh);
     c.restore();
+  }
+  const fine=active.fine||0;
+  if(fine){
+    /* içeriği geçici tuvale al, genişletilmiş sınırla döndürerek geri yaz */
+    const tmp=document.createElement('canvas');
+    tmp.width=cv.width; tmp.height=cv.height;
+    tmp.getContext('2d').drawImage(cv,0,0);
+    const rad=Math.abs(fine)*Math.PI/180, sn=Math.sin(rad), cs=Math.cos(rad);
+    const nw=Math.round(tmp.width*cs+tmp.height*sn);
+    const nh=Math.round(tmp.width*sn+tmp.height*cs);
+    const cssW=parseFloat(cv.style.width), cssH=parseFloat(cv.style.height);
+    cv.width=nw; cv.height=nh;
+    cv.style.width=Math.round(cssW*(nw/tmp.width))+'px';
+    cv.style.height=Math.round(cssH*(nh/tmp.height))+'px';
+    const g=cv.getContext('2d');
+    g.fillStyle='#fff'; g.fillRect(0,0,nw,nh);
+    g.imageSmoothingQuality='high';
+    g.save();
+    g.translate(nw/2,nh/2);
+    g.rotate(fine*Math.PI/180);
+    g.drawImage(tmp,-tmp.width/2,-tmp.height/2);
+    g.restore();
   }
   if(cleanLv>0){ try{ cleanDoc(cv,cleanLv); }catch(_){} }
   ratio=cv.width/parseFloat(cv.style.width);
@@ -971,6 +1017,88 @@ function cleanDoc(cv,lv){
     d[i]=d[i+1]=d[i+2]=v;
   }
   ctx.putImageData(A,0,0);
+}
+
+/* ---- eğrilik düzeltme ----
+   Otomatik tespit: metin satırları düz olduğunda, koyu piksellerin
+   yatay izdüşümü keskin tepeler verir. Farklı açılarda izdüşümün
+   dağılımına bakıp en keskin olanı seçiyoruz. */
+function syncFine(){
+  const v=(active&&active.fine)||0;
+  const el=$('fineval'); if(el){ el.value=v; $('fineinfo').textContent=v.toFixed(1)+'°'; }
+}
+function toggleSkew(){
+  const r=$('finerow'), on=r.style.display==='none';
+  r.style.display=on?'flex':'none';
+  $('skew').classList.toggle('on',on);
+  if(on && !(active&&active.fine)) autoSkew();
+}
+function setFine(v){
+  if(!active) return;
+  active.fine=parseFloat(v)||0;
+  $('fineval').value=active.fine;
+  $('fineinfo').textContent=active.fine.toFixed(1)+'°';
+  clearTimeout(window._fineT);
+  window._fineT=setTimeout(()=>fitPage(),120);
+}
+function nudge(d){ setFine(((active&&active.fine)||0)+d); }
+
+function detectSkew(cv){
+  const W=cv.width,H=cv.height;
+  /* düşük çözünürlükte çalış: hız için */
+  const tw=Math.min(520,W), th=Math.round(H*(tw/W));
+  const t=document.createElement('canvas'); t.width=tw; t.height=th;
+  const c=t.getContext('2d',{willReadFrequently:true});
+  c.imageSmoothingQuality='high'; c.drawImage(cv,0,0,tw,th);
+  const d=c.getImageData(0,0,tw,th).data;
+
+  /* koyu piksellerin koordinatlarını topla */
+  let sum=0,n=0;
+  const gray=new Uint8Array(tw*th);
+  for(let i=0,p=0;i<d.length;i+=4,p++){
+    const g=(d[i]*77+d[i+1]*150+d[i+2]*29)>>8;
+    gray[p]=g; sum+=g; n++;
+  }
+  const mean=sum/n, thr=mean*0.72;
+  const xs=[],ys=[];
+  for(let y=0;y<th;y++)for(let x=0;x<tw;x++){
+    if(gray[y*tw+x]<thr){ xs.push(x-tw/2); ys.push(y-th/2); }
+  }
+  if(xs.length<200) return 0;               /* yeterli metin yok */
+  /* çok yoğunsa örnekle */
+  let step=1; if(xs.length>40000) step=Math.ceil(xs.length/40000);
+
+  let best=0,bestScore=-1;
+  for(let a=-12;a<=12;a+=0.25){
+    const rad=a*Math.PI/180, sn=Math.sin(rad), cs=Math.cos(rad);
+    const bins=new Float32Array(th+2);
+    for(let i=0;i<xs.length;i+=step){
+      const yy=(xs[i]*sn+ys[i]*cs)+th/2;
+      const b=yy|0;
+      if(b>=0&&b<th) bins[b]++;
+    }
+    /* keskinlik ölçüsü: kareler toplamı (satırlar hizalıysa yüksek) */
+    let sc=0;
+    for(let b=0;b<th;b++) sc+=bins[b]*bins[b];
+    if(sc>bestScore){ bestScore=sc; best=a; }
+  }
+  return Math.abs(best)<0.3 ? 0 : best;
+}
+
+async function autoSkew(){
+  if(!active) return;
+  const prev=active.fine||0;
+  active.fine=0; await fitPage();              /* önce düz haline dön */
+  let a=0;
+  try{ a=detectSkew($('page')); }catch(_){ a=0; }
+  if(a===0){
+    active.fine=prev; await fitPage();
+    $('fineval').value=prev; $('fineinfo').textContent=prev.toFixed(1)+'°';
+    toast('Eğrilik bulunamadı — kaydırıcıyla elle ayarlayabilirsin');
+    return;
+  }
+  setFine(a);
+  toast(a.toFixed(1)+'° düzeltildi');
 }
 
 /* ---- döndürme ---- */
