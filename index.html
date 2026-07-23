@@ -130,6 +130,8 @@ input,select,textarea{font:inherit}
   color:var(--ink2);white-space:nowrap;flex-shrink:0;transition:.13s}
 .bb:active{transform:scale(.94)}
 .bb.on{background:var(--or);color:#fff;box-shadow:0 2px 8px rgba(255,90,0,.26)}
+#clean.on{background:var(--gr);color:#fff;box-shadow:0 2px 8px rgba(46,158,79,.28)}
+#clean.hard{background:var(--ink);box-shadow:0 2px 8px rgba(14,26,23,.3)}
 .bb:disabled{opacity:.35}
 .info{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--ink2);
   min-width:64px;text-align:center;flex-shrink:0;letter-spacing:.01em}
@@ -447,6 +449,8 @@ input,select,textarea{font:inherit}
           <span class="info" id="zminfo">%100</span>
           <button class="bb" onclick="zoom(1)">+</button>
           <button class="bb on" id="mode" onclick="mode()">✂️ Seç</button>
+          <button class="bb" id="rot" onclick="rotate()">⟳</button>
+          <button class="bb" id="clean" onclick="toggleClean()">✨ Temizle</button>
           <button class="bb" id="undo" onclick="undo()" disabled>↩︎</button>
         </div>
       </div>
@@ -782,22 +786,25 @@ function quality(){ return Math.min(3,(window.devicePixelRatio||1)*1.5); }
 
 async function fitPage(){
   const avail=$('stage').clientWidth-20;
+  const rot=active.rot||0, swap=(rot===90||rot===270);
   if(active.kind==='pdf'){
     const p=await active.pdf.getPage(pageNo);
-    const b=p.getViewport({scale:1});
+    const b=p.getViewport({scale:1,rotation:rot});
     fit=Math.max(.3,Math.min(3,avail/b.width));
   }else{
-    fit=Math.max(.3,Math.min(3,avail/active.img.width));
+    const w=swap?active.img.height:active.img.width;
+    fit=Math.max(.3,Math.min(3,avail/w));
   }
   scale=fit; await render();
 }
 async function render(){
   if(!active) return;
   const cv=$('page'), c=cv.getContext('2d'), q=quality();
+  const rot=active.rot||0;
   if(active.kind==='pdf'){
     const p=await active.pdf.getPage(pageNo);
-    const base=p.getViewport({scale:1});
-    const vp=p.getViewport({scale:scale*q});
+    const base=p.getViewport({scale:1,rotation:rot});
+    const vp=p.getViewport({scale:scale*q,rotation:rot});
     cv.width=Math.floor(vp.width); cv.height=Math.floor(vp.height);
     cv.style.width=Math.floor(base.width*scale)+'px';
     cv.style.height=Math.floor(base.height*scale)+'px';
@@ -805,13 +812,20 @@ async function render(){
     await p.render({canvasContext:c,viewport:vp}).promise;
   }else{
     const im=active.img;
-    const cw=im.width*scale;
-    cv.width=Math.floor(Math.min(im.width*2,cw*q));
-    cv.height=Math.floor(cv.width*(im.height/im.width));
+    const swap=(rot===90||rot===270);
+    const nw=swap?im.height:im.width, nh=swap?im.width:im.height;
+    const cw=nw*scale;
+    cv.width=Math.floor(Math.min(nw*2,cw*q));
+    cv.height=Math.floor(cv.width*(nh/nw));
     cv.style.width=Math.floor(cw)+'px';
-    cv.style.height=Math.floor(cw*(im.height/im.width))+'px';
+    cv.style.height=Math.floor(cw*(nh/nw))+'px';
     c.imageSmoothingQuality='high';
-    c.drawImage(im,0,0,cv.width,cv.height);
+    c.save();
+    c.translate(cv.width/2,cv.height/2);
+    c.rotate(rot*Math.PI/180);
+    const dw=swap?cv.height:cv.width, dh=swap?cv.width:cv.height;
+    c.drawImage(im,-dw/2,-dh/2,dw,dh);
+    c.restore();
   }
   ratio=cv.width/parseFloat(cv.style.width);
   $('pginfo').textContent=pageNo+' / '+active.pages;
@@ -894,6 +908,65 @@ function dist(e){
                     e.touches[0].clientY-e.touches[1].clientY);
 }
 
+/* ---- belge temizleme ----
+   Sararmayı ve gölgeyi kaldırır: her pikseli kendi çevresindeki arka plan
+   parlaklığına böler, sonra kontrastı açar. Eşit aydınlatılmamış kitap
+   fotoğraflarında sabit eşiklemeden çok daha iyi sonuç verir. */
+/* 0 kapalı · 1 normal · 2 güçlü (soluk baskı ve kurşun kalem için) */
+let cleanLv=0;
+const CLEAN=[null,{lo:0.70,hi:0.97,ad:'Temizle'},{lo:0.80,hi:0.99,ad:'Güçlü'}];
+function toggleClean(){
+  cleanLv=(cleanLv+1)%3;
+  const b=$('clean');
+  b.classList.toggle('on',cleanLv>0);
+  b.classList.toggle('hard',cleanLv===2);
+  b.textContent = cleanLv===0 ? '✨ Temizle' : (cleanLv===1 ? '✨ Normal' : '✨ Güçlü');
+  toast(cleanLv===0 ? 'Temizleme kapalı — özgün görüntü alınır'
+       : cleanLv===1 ? 'Temizleme açık — sararma ve gölge kalkar'
+       : 'Güçlü temizleme — soluk baskı ve kurşun kalem için');
+}
+
+function cleanDoc(cv,lv){
+  const set=CLEAN[lv||1]; if(!set) return;
+  const w=cv.width,h=cv.height;
+  if(w<8||h<8) return;
+  const ctx=cv.getContext('2d',{willReadFrequently:true});
+
+  /* 1) arka plan tahmini: küçült → büyüt (geniş bulanıklığın hızlı karşılığı) */
+  const step=Math.max(8,Math.round(Math.max(w,h)/28));
+  const bw=Math.max(2,Math.round(w/step)), bh=Math.max(2,Math.round(h/step));
+  const sm=document.createElement('canvas'); sm.width=bw; sm.height=bh;
+  const sc=sm.getContext('2d'); sc.imageSmoothingQuality='high';
+  sc.drawImage(cv,0,0,bw,bh);
+  const bg=document.createElement('canvas'); bg.width=w; bg.height=h;
+  const bc=bg.getContext('2d',{willReadFrequently:true});
+  bc.imageSmoothingEnabled=true; bc.imageSmoothingQuality='high';
+  bc.drawImage(sm,0,0,w,h);
+
+  const A=ctx.getImageData(0,0,w,h), B=bc.getImageData(0,0,w,h);
+  const d=A.data, e=B.data;
+  const LO=set.lo, HI=set.hi, SPAN=(HI-LO)*255;   /* kontrast penceresi */
+
+  for(let i=0;i<d.length;i+=4){
+    const g  = d[i]*0.299 + d[i+1]*0.587 + d[i+2]*0.114;
+    const bgv= Math.max(1, e[i]*0.299 + e[i+1]*0.587 + e[i+2]*0.114);
+    let n = g/bgv*255;                 /* arka planı 255'e sabitler */
+    if(n>255) n=255;
+    n = (n - LO*255) / SPAN * 255;     /* kontrastı aç */
+    n = n<0?0:(n>255?255:n);
+    d[i]=d[i+1]=d[i+2]=n;
+  }
+  ctx.putImageData(A,0,0);
+}
+
+/* ---- döndürme ---- */
+async function rotate(){
+  if(!active) return;
+  active.rot=((active.rot||0)+90)%360;
+  await fitPage();
+  toast('90° döndürüldü');
+}
+
 /* ---- kırpma ---- */
 function grab(x,y,w,h){
   const cv=$('page');
@@ -906,6 +979,7 @@ function grab(x,y,w,h){
   c.imageSmoothingQuality='high';
   c.fillStyle='#fff'; c.fillRect(0,0,t.width,t.height);
   c.drawImage(cv,sx,sy,sw,sh,PAD,PAD,dw,dh);
+  if(cleanLv>0){ try{ cleanDoc(t,cleanLv); }catch(_){} }
   qs.push({id:Date.now()+Math.random(), img:t.toDataURL('image/jpeg',.88),
            w:t.width, h:t.height, pt:0, ans:''});
   drawTray();
