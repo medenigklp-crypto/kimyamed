@@ -156,15 +156,27 @@ input,select{font:inherit}
 .bq.sel .tick{display:block}
 .bq .del{position:absolute;bottom:3px;right:3px;background:rgba(0,0,0,.55);color:#fff;
   border-radius:6px;font-size:10px;padding:2px 5px}
+.bq .tg{position:absolute;top:3px;left:3px;background:rgba(34,181,236,.9);color:#fff;
+  border-radius:5px;font-size:9px;font-weight:700;padding:1px 5px;max-width:70%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fc.tag{border-style:dashed}
 .trow{display:flex;align-items:center;gap:10px;background:var(--w);border:1px solid var(--line);
   border-radius:13px;padding:12px;margin-bottom:8px}
 .trow .ti{flex:1;min-width:0}
 .trow .tn{font-weight:700;font-size:14px}
 .trow .tm{font-size:11.5px;color:var(--soft);margin-top:2px}
 .trow button{border-radius:9px;padding:8px 11px;font-size:12px;font-weight:700}
+.tb-edit{background:rgba(34,181,236,.14);color:#0E7FA8}
 .tb-open{background:rgba(255,90,0,.12);color:var(--or)}
 .tb-del{background:#FDECEA;color:#C0392B}
 .lempty{text-align:center;color:var(--soft);font-size:13.5px;padding:40px 20px}
+.bkinfo{background:var(--w);border:1px solid var(--line);border-radius:12px;padding:14px;
+  font-size:13.5px;line-height:1.6;margin-bottom:12px}
+.bkinfo b{color:var(--or)}
+.bkwarn{font-size:12px;color:var(--soft);margin-top:8px;line-height:1.5}
+#bkdl .da{display:block;text-align:center;background:var(--gr);color:#fff;border-radius:12px;
+  padding:13px;font-size:14.5px;font-weight:700;text-decoration:none;margin-bottom:6px}
+#bkdl{margin-bottom:12px}
 .lsearch{width:100%;padding:9px 12px;border:1.5px solid var(--line);border-radius:10px;
   outline:none;font-size:14px;background:var(--w)}
 .lsearch:focus{border-color:var(--cy)}
@@ -192,6 +204,13 @@ input,select{font:inherit}
 #b-back{background:var(--bg);color:var(--soft)}
 #b-print{background:var(--or);color:#fff}
 #b-share{background:var(--cy);color:#fff}
+#editbar{display:none;background:#FFF4E8;border:1.5px solid var(--or);border-radius:13px;
+  padding:11px 13px;margin-bottom:14px;font-size:13px;font-weight:600;line-height:1.5}
+#editbar .eb{display:flex;gap:7px;margin-top:9px}
+#editbar .eb button{flex:1;border-radius:10px;padding:9px;font-size:12.5px;font-weight:700}
+#eb-add{background:var(--cy);color:#fff}
+#eb-bank{background:var(--ye);color:#111}
+#eb-new{background:var(--w);border:1.5px solid var(--line);color:var(--soft)}
 #live{background:#0F1A12;color:#fff;border-radius:14px;padding:13px 15px;margin-top:14px;
   font-size:13.5px;font-weight:600;line-height:1.5}
 #live b{color:#9BE7AE}
@@ -300,8 +319,9 @@ input,select{font:inherit}
     <!-- kitaplık -->
     <div class="scr" id="s-lib">
       <div class="ltabs">
-        <button class="lt on" id="lt-b" onclick="libTab('bank')">Soru bankası</button>
-        <button class="lt" id="lt-t" onclick="libTab('test')">Kayıtlı testler</button>
+        <button class="lt on" id="lt-b" onclick="libTab('bank')">Bankam</button>
+        <button class="lt" id="lt-t" onclick="libTab('test')">Testlerim</button>
+        <button class="lt" id="lt-y" onclick="libTab('yedek')">Yedek</button>
       </div>
       <div class="lfilter" id="lfilter"></div>
       <div class="lbody" id="lbody"></div>
@@ -310,6 +330,7 @@ input,select{font:inherit}
 
     <!-- 3 -->
     <div class="scr" id="s-set">
+      <div id="editbar"></div>
       <div class="sec">Sınav künyesi</div>
       <div class="f"><label>Okul</label><input id="f-school" placeholder="Okul adı"/></div>
       <div class="r2">
@@ -407,6 +428,7 @@ input,select{font:inherit}
 
 <input type="file" id="in-pdf" accept="application/pdf" multiple hidden/>
 <input type="file" id="in-img" accept="image/*" multiple hidden/>
+<input type="file" id="in-backup" accept="application/json,.kmyd" hidden/>
 <div id="modal"><div id="mbox">
   <h3 id="mtitle">Kaydet</h3>
   <input id="m1" placeholder=""/>
@@ -658,11 +680,43 @@ function drawTray(){
 }
 
 /* ---- ayarlar ---- */
+const TMPL_KEY='kimyamed_tmpl';
+const TMPL_FIELDS=['f-school','f-lesson','f-teacher','f-class','f-cols','f-sol','f-max','f-book'];
+function loadTmpl(){
+  try{
+    const t=JSON.parse(localStorage.getItem(TMPL_KEY)||'{}');
+    TMPL_FIELDS.forEach(id=>{ if(t[id]!=null && !$(id).value) $(id).value=t[id]; });
+    if(t.info!=null && !$('f-school').value) $('f-info').checked=t.info;
+  }catch(_){}
+}
+function saveTmpl(){
+  const t={}; TMPL_FIELDS.forEach(id=>t[id]=$(id).value); t.info=$('f-info').checked;
+  try{ localStorage.setItem(TMPL_KEY,JSON.stringify(t)); }catch(_){}
+}
+function drawEditBar(){
+  const el=$('editbar'); if(!el) return;
+  if(!editingTest){ el.style.display='none'; return; }
+  el.style.display='block';
+  el.innerHTML='✏️ <b>'+esc(editingTest.name)+'</b> düzenleniyor · '+qs.length+' soru'+
+    '<div class="eb">'+
+    '<button id="eb-add">+ PDF/foto</button>'+
+    '<button id="eb-bank">+ Bankadan</button>'+
+    '<button id="eb-new">Yeni test</button></div>';
+  $('eb-add').onclick=()=>go(docs.length?'view':'home');
+  $('eb-bank').onclick=()=>go('lib');
+  $('eb-new').onclick=()=>{ editingTest=null; qs=[]; drawTray(); drawEditBar(); drawRows(); preview(); toast('Yeni teste geçildi'); };
+}
+
 function fillSettings(){
+  loadTmpl();
+  drawEditBar();
   if(!$('f-date').value) $('f-date').value=new Date().toLocaleDateString('tr-TR');
   spread();
-  ['f-cols','f-max','f-sol','f-info'].forEach(id=>{
-    const e=$(id); if(e && !e._w){ e._w=1; e.addEventListener('change',preview); }
+  ['f-cols','f-max','f-sol','f-info','f-school','f-lesson','f-teacher','f-class','f-book'].forEach(id=>{
+    const e=$(id); if(e && !e._w){ e._w=1;
+      e.addEventListener('change',()=>{ preview(); saveTmpl(); });
+      e.addEventListener('input',saveTmpl);
+    }
   });
   preview();
 }
@@ -673,6 +727,7 @@ function spread(){
   qs.forEach(q=>{ q.pt = each>0 ? each : Math.round(total/n); });
   drawRows();
   preview();
+  drawEditBar();
 }
 function preview(){
   const el=$('live'); if(!el) return;
@@ -771,6 +826,40 @@ const DB={
 };
 
 /* ═══════════════════════════════════════════════════════════
+   YEDEKLEME
+   ═══════════════════════════════════════════════════════════ */
+async function exportBackup(){
+  try{
+    const bank=await DB.all('bank'), tests=await DB.all('tests');
+    const data={app:'kimyamed',version:1,date:new Date().toISOString(),
+      bank,tests};
+    const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const name='kimyamed-yedek-'+new Date().toISOString().slice(0,10)+'.kmyd';
+    const box=$('bkdl');
+    box.innerHTML='<a class="da" download="'+name+'" href="'+url+'" target="_blank">💾 '+name+'</a>'+
+      '<div class="bkwarn">iPhone: dokun → Paylaş → <b>Dosyalara Kaydet</b>. '+
+      'Android: İndirilenler\'e iner.</div>';
+    toast(bank.length+' soru · '+tests.length+' test yedeklendi');
+  }catch(e){ toast('Yedek oluşturulamadı: '+e.message,true); }
+}
+
+$('in-backup').onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{
+    const txt=await f.text();
+    const data=JSON.parse(txt);
+    if(data.app!=='kimyamed'||!data.bank) throw new Error('Bu bir kimyamed yedeği değil');
+    let nb=0,nt=0;
+    for(const q of (data.bank||[])){ await DB.put('bank',q); nb++; }
+    for(const t of (data.tests||[])){ await DB.put('tests',t); nt++; }
+    await refreshLib(); drawLib();
+    toast(nb+' soru · '+nt+' test geri yüklendi');
+  }catch(err){ toast('Geri yükleme başarısız: '+err.message,true); }
+  e.target.value='';
+};
+
+/* ═══════════════════════════════════════════════════════════
    MODAL — küçük giriş penceresi (kayıt adları için)
    ═══════════════════════════════════════════════════════════ */
 let modalCb=null;
@@ -798,13 +887,14 @@ async function saveBank(){
   const lesson=$('f-lesson').value.trim()||'Genel';
   const topic=$('f-topic').value.trim()||'Genel';
   openModal('Bankaya kaydet · '+qs.length+' soru',
-    [{ph:'Ders',val:lesson},{ph:'Konu',val:topic}],
+    [{ph:'Ders',val:lesson},{ph:'Konu',val:topic},{ph:'Etiket (kolay, zor, çıkmış…)',val:''}],
     async v=>{
       const ders=v[0]||'Genel', konu=v[1]||'Genel';
+      const tags=(v[2]||'').split(',').map(x=>x.trim()).filter(Boolean);
       let n=0;
       for(const q of qs){
         await DB.put('bank',{id:'q_'+Date.now()+'_'+(n++)+Math.random().toString(36).slice(2,6),
-          img:q.img,w:q.w,h:q.h,ans:q.ans||'',lesson:ders,topic:konu,ts:Date.now()});
+          img:q.img,w:q.w,h:q.h,ans:q.ans||'',lesson:ders,topic:konu,tags,ts:Date.now()});
       }
       closeModal(); toast(qs.length+' soru "'+ders+' · '+konu+'" olarak kaydedildi');
     });
@@ -820,6 +910,7 @@ function libTab(m){
   libMode=m; libFilter=''; bankSel.clear();
   $('lt-b').classList.toggle('on',m==='bank');
   $('lt-t').classList.toggle('on',m==='test');
+  $('lt-y').classList.toggle('on',m==='yedek');
   drawLib();
 }
 async function enterLib(){
@@ -843,10 +934,33 @@ function drawLib(){
       b.onclick=()=>{libFilter=libFilter===val?'':val;drawLib();}; return b;
     };
     if(lessons.length){ filt.appendChild(mk('Tümü','')); lessons.forEach(l=>filt.appendChild(mk(l,l))); }
+    const tags=[...new Set(bankItems.flatMap(q=>q.tags||[]))].sort();
+    tags.slice(0,8).forEach(t=>{
+      const b=document.createElement('button');
+      b.className='fc tag'+(libQuery===t?' on':''); b.textContent='#'+t;
+      b.onclick=()=>{ libQuery=libQuery===t?'':t; drawLib(); };
+      filt.appendChild(b);
+    });
     filt.style.display='flex';
     drawLibBody(); return;
   }
+  if(libMode==='yedek'){ drawBackup(); return; }
   drawTestBody(); return;
+}
+
+function drawBackup(){
+  const filt=$('lfilter'), body=$('lbody'), foot=$('lfoot');
+  filt.style.display='none'; foot.style.display='none';
+  const nb=bankItems.length, nt=testItems.length;
+  body.innerHTML=
+    '<div class="bkinfo">Cihazında <b>'+nb+' soru</b> ve <b>'+nt+' test</b> kayıtlı.'+
+    ' Bunları tek dosyada yedekle; başka telefonda geri yükle.</div>'+
+    '<button class="big" style="margin:0 0 10px" onclick="exportBackup()">⬇︎ Yedek dosyası oluştur</button>'+
+    '<div id="bkdl"></div>'+
+    '<button class="ghost" id="bk-restore">↥ Yedekten geri yükle</button>'+
+    '<div class="bkwarn">Geri yükleme mevcut kayıtlarının üzerine <b>ekler</b>, silmez.</div>';
+  const rb=document.getElementById('bk-restore');
+  if(rb) rb.onclick=()=>$('in-backup').click();
 }
 
 function drawLibBody(){
@@ -854,7 +968,7 @@ function drawLibBody(){
   const q=libQuery.trim().toLowerCase();
   const shown=bankItems.filter(x=>
     (!libFilter||x.lesson===libFilter) &&
-    (!q || (x.lesson+' '+x.topic).toLowerCase().includes(q)));
+    (!q || (x.lesson+' '+x.topic+' '+((x.tags||[]).join(' '))).toLowerCase().includes(q)));
   shownIds=shown.map(x=>x.id);
     if(!shown.length){ body.innerHTML='<div class="lempty">Henüz kayıtlı soru yok.<br/>Bir test hazırlarken “Soruları bankaya kaydet” de.</div>'; foot.style.display='none'; return; }
     const groups={};
@@ -867,7 +981,8 @@ function drawLibBody(){
       groups[k].forEach(q=>{
         const c=document.createElement('div'); c.className='bq'+(bankSel.has(q.id)?' sel':'');
         c.innerHTML='<img src="'+q.img+'"/><span class="tick">✓</span>'+
-          (q.ans?'<span class="del" style="left:3px;right:auto;background:var(--gr)">'+q.ans+'</span>':'');
+          (q.ans?'<span class="del" style="left:3px;right:auto;background:var(--gr)">'+q.ans+'</span>':'')+
+          ((q.tags&&q.tags.length)?'<span class="tg">'+esc(q.tags[0])+'</span>':'');
         c.onclick=()=>{ bankSel.has(q.id)?bankSel.delete(q.id):bankSel.add(q.id); drawLib(); };
         const del=document.createElement('span'); del.className='del'; del.textContent='Sil';
         del.onclick=async e=>{ e.stopPropagation(); await DB.del('bank',q.id); await refreshLib(); drawLib(); };
@@ -894,11 +1009,13 @@ function drawTestBody(){
       const r=document.createElement('div'); r.className='trow';
       r.innerHTML='<div class="ti"><div class="tn">'+esc(t.name)+'</div>'+
         '<div class="tm">'+esc(t.lesson||'')+' · '+t.qs.length+' soru · '+t.date+'</div></div>';
-      const open=document.createElement('button'); open.className='tb-open'; open.textContent='Aç';
-      open.onclick=()=>openTest(t);
+      const edit=document.createElement('button'); edit.className='tb-edit'; edit.textContent='Düzenle';
+      edit.onclick=()=>openTest(t,true);
+      const open=document.createElement('button'); open.className='tb-open'; open.textContent='PDF';
+      open.onclick=()=>openTest(t,false);
       const del=document.createElement('button'); del.className='tb-del'; del.textContent='Sil';
       del.onclick=async()=>{ if(confirm('“'+t.name+'” silinsin mi?')){ await DB.del('tests',t.id); await refreshLib(); drawLib(); } };
-      r.append(open,del); body.appendChild(r);
+      r.append(edit,open,del); body.appendChild(r);
     });
 }
 
@@ -911,11 +1028,11 @@ function selAllBank(){
 
 function useBank(){
   const chosen=bankItems.filter(q=>bankSel.has(q.id));
-  chosen.forEach(q=>qs.push({id:'b'+Date.now()+Math.random(),img:q.img,w:q.w,h:q.h,pt:0,ans:q.ans||''}));
+  chosen.forEach(q=>qs.push({id:'b'+Date.now()+Math.random(),img:q.img,w:q.w,h:q.h,pt:0,ans:q.ans||'',tags:q.tags||[]}));
   bankSel.clear();
   drawTray();
   toast(chosen.length+' soru teste eklendi');
-  go(docs.length?'view':'set');
+  go(editingTest ? 'set' : (docs.length?'view':'set'));
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -923,18 +1040,22 @@ function useBank(){
    ═══════════════════════════════════════════════════════════ */
 function saveTestDialog(){
   if(!qs.length) return;
-  const base=[$('f-kind').value,$('f-lesson').value.trim(),$('f-topic').value.trim()]
+  const base=editingTest ? editingTest.name :
+    [$('f-kind').value,$('f-lesson').value.trim(),$('f-topic').value.trim()]
     .filter(Boolean).join(' · ');
-  openModal('Testi kaydet',[{ph:'Test adı',val:base}],async v=>{
+  const title=editingTest?'Değişiklikleri kaydet':'Testi kaydet';
+  openModal(title,[{ph:'Test adı',val:base}],async v=>{
     const name=v[0]||'Test';
-    await DB.put('tests',{id:'t_'+Date.now(),name,
+    await DB.put('tests',{id:(editingTest?editingTest.id:'t_'+Date.now()),name,
       lesson:$('f-lesson').value.trim(),date:new Date().toLocaleDateString('tr-TR'),
       ts:Date.now(),qs:qs.map(q=>({img:q.img,w:q.w,h:q.h,pt:q.pt||0,ans:q.ans||''})),
       cfg:cfgNow()});
+    if(editingTest) editingTest.name=name;
     closeModal(); toast('“'+name+'” kaydedildi');
   });
 }
-function openTest(t){
+let editingTest=null;
+function openTest(t,edit){
   qs=t.qs.map(q=>({id:'t'+Math.random(),img:q.img,w:q.w,h:q.h,pt:q.pt||0,ans:q.ans||''}));
   if(t.cfg){
     const c=t.cfg;
@@ -946,8 +1067,10 @@ function openTest(t){
     $('f-info').checked=!!c.info;$('f-pts').checked=!!c.pts;$('f-key').checked=!!c.key;
     $('f-optic').checked=!!c.optic;$('f-qr').checked=!!c.qr;
   }
+  editingTest = t;
   drawTray();
-  build();
+  if(edit){ go('set'); toast('“'+t.name+'” düzenleniyor — soru ekleyip çıkarabilirsin'); }
+  else build();
 }
 
 /* ═══════════════════════════════════════════════════════════
