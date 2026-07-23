@@ -136,6 +136,16 @@ input,select{font:inherit}
 .keyinfo a{color:var(--cy)}
 .aiwarn{font-size:12px;color:#8A5A00;background:#FFF8E6;border:1px solid #FFE08A;
   border-radius:11px;padding:11px 13px;margin-top:12px;line-height:1.55}
+.modetabs{display:flex;gap:7px;margin-bottom:16px}
+.mt{flex:1;border:1.5px solid var(--line);border-radius:999px;padding:10px;font-size:13px;
+  font-weight:700;color:var(--soft);background:var(--w)}
+.mt.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.pasteinfo{background:#EEF7FF;border:1px solid #BBDFFB;border-radius:12px;padding:12px;
+  font-size:13px;line-height:1.55;color:#0D4F73;margin-bottom:4px}
+.pastehint{font-size:12px;color:var(--soft);margin:9px 0 0;line-height:1.55}
+#p-in{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:12px;
+  font-size:13px;font-family:ui-monospace,monospace;outline:none;background:var(--w);resize:vertical}
+#p-in:focus{border-color:var(--cy)}
 #a-out{margin-top:16px}
 .aiq{background:var(--w);border:1.5px solid var(--line);border-radius:14px;padding:13px;margin-bottom:10px}
 .aiq.off{opacity:.4}
@@ -357,6 +367,39 @@ input,select{font:inherit}
     <!-- yapay zeka -->
     <div class="scr" id="s-ai">
       <div class="aibody">
+        <div class="modetabs">
+          <button class="mt on" id="mt-paste" onclick="aiMode('paste')">Kopyala‑yapıştır</button>
+          <button class="mt" id="mt-api" onclick="aiMode('api')">API ile otomatik</button>
+        </div>
+
+        <div id="paste-pane">
+          <div class="pasteinfo">Anahtar gerekmez. Aboneliğin olan <b>Gemini / ChatGPT / Claude</b>
+            uygulamasında hazır metni yapıştır, gelen cevabı buraya geri yapıştır.</div>
+          <div class="sec">1 · Ne istiyorsun</div>
+          <div class="r2">
+            <div class="f"><label>Ders</label><input id="p-lesson" placeholder="Kimya"/></div>
+            <div class="f"><label>Sınıf</label><input id="p-grade" placeholder="11"/></div>
+          </div>
+          <div class="f"><label>Konu</label><input id="p-topic" placeholder="Mol Kavramı"/></div>
+          <div class="f"><label>Kazanım / ayrıntı</label><input id="p-goal" placeholder="Mol–kütle dönüşümleri"/></div>
+          <div class="r2">
+            <div class="f"><label>Soru sayısı</label>
+              <select id="p-n"><option>3</option><option selected>5</option><option>8</option>
+                <option>10</option><option>12</option><option>15</option></select></div>
+            <div class="f"><label>Zorluk</label>
+              <select id="p-lvl"><option>Kolay</option><option selected>Orta</option>
+                <option>Zor</option><option>Karışık</option></select></div>
+          </div>
+          <div class="sec">2 · Metni kopyala</div>
+          <button class="big" style="background:var(--cy)" onclick="copyPrompt()">📋 Hazır metni kopyala</button>
+          <div class="pastehint">Kopyaladıktan sonra Gemini uygulamasını aç, sohbete yapıştır ve gönder.
+            Gelen cevabın <b>tamamını</b> kopyalayıp aşağıya yapıştır.</div>
+          <div class="sec">3 · Cevabı yapıştır</div>
+          <textarea id="p-in" rows="5" placeholder='Buraya yapıştır: [{"soru":"…"}]'></textarea>
+          <button class="big" onclick="usePasted()">Soruları oku →</button>
+        </div>
+
+        <div id="api-pane" style="display:none">
         <div class="sec">Model</div>
         <div class="f"><label>Sağlayıcı</label>
           <select id="a-prov" onchange="provChanged()">
@@ -394,6 +437,7 @@ input,select{font:inherit}
         <button class="big" id="a-go" onclick="genAI()">✦ Soruları üret</button>
         <div class="aiwarn">Üretilen sorular <b>onayına sunulur</b>; sen eklemeden teste girmez.
           Yapay zeka hesap hatası yapabilir — özellikle sayısal soruları kontrol et.</div>
+        </div>
         <div id="a-out"></div>
       </div>
     </div>
@@ -886,8 +930,8 @@ const PROV={
     url:'https://console.anthropic.com/settings/keys'},
   openai:{name:'ChatGPT',model:'gpt-4o',keyph:'sk-…',
     url:'https://platform.openai.com/api-keys'},
-  gemini:{name:'Gemini',model:'gemini-2.0-flash',keyph:'AIza…',
-    url:'https://aistudio.google.com/apikey'}
+  gemini:{name:'Gemini',model:'gemini-2.5-flash',keyph:'AIza…',
+    url:'https://aistudio.google.com/app/apikey'}
 };
 const KEYS='kimyamed_keys';
 function getKeys(){ try{return JSON.parse(localStorage.getItem(KEYS)||'{}');}catch(_){return {};} }
@@ -901,13 +945,81 @@ function provChanged(){
   $('a-key').value=saved.key||'';
   $('a-key').placeholder=cfg.keyph;
   $('a-model').value=saved.model||cfg.model;
-  $('keyinfo').innerHTML='Anahtarın yalnızca <b>bu telefonda</b> saklanır, hiçbir yere gönderilmez. '+
-    cfg.name+' anahtarı: <a href="'+cfg.url+'" target="_blank" rel="noopener">'+cfg.url.replace('https://','')+'</a>';
+  const tip = p==='gemini'
+    ? '<br/><b>Ücretsiz</b> başlayabilirsin: kart gerekmez. Ücretsiz katmanda <b>gemini-2.5-flash</b> çalışır (günde ~500 istek).'
+    : '<br/>Hesabına önce <b>kredi yüklemen</b> gerekir; abonelik API\'yi kapsamaz.';
+  $('keyinfo').innerHTML='Anahtarın yalnızca <b>bu telefonda</b> saklanır, hiçbir yere gönderilmez.<br/>'+
+    'Anahtar sayfası: <a href="'+cfg.url+'" target="_blank" rel="noopener">'+cfg.url.replace('https://','')+'</a>'+tip;
 }
+function aiMode(m){
+  const paste=m==='paste';
+  $('paste-pane').style.display=paste?'block':'none';
+  $('api-pane').style.display=paste?'none':'block';
+  $('mt-paste').classList.toggle('on',paste);
+  $('mt-api').classList.toggle('on',!paste);
+  $('a-out').innerHTML='';
+}
+
+function promptText(){
+  const lesson=$('p-lesson').value.trim()||'Kimya';
+  const grade=$('p-grade').value.trim();
+  const topic=$('p-topic').value.trim();
+  const goal=$('p-goal').value.trim();
+  const n=parseInt($('p-n').value)||5;
+  const lvl=$('p-lvl').value;
+  return `Sen deneyimli bir ${lesson} öğretmenisin. ${grade?grade+'. sınıf ':''}${lesson} dersi için ${topic||'belirtilen konu'} konusunda ${n} adet beş seçenekli çoktan seçmeli soru yaz.
+${goal?'Kazanım: '+goal:''}
+Zorluk: ${lvl}.
+
+Kurallar:
+- Türkçe yaz, dil bilgisi ve terimler doğru olsun.
+- Her soru tam olarak 5 seçenekli (A-E) olsun.
+- Sayısal sorularda hesabı adım adım kendin doğrula; doğru cevap mutlaka seçenekler arasında olsun.
+- Gerekli atom kütlelerini soru içinde ver (örn. "C:12, O:16").
+- Alt/üst simgeleri Unicode yaz: H₂O, CO₂, 10⁻³, Ca²⁺.
+- Şekil, grafik veya tablo gerektiren soru YAZMA.
+- "aciklama" alanına doğru cevabın kısa gerekçesini yaz.
+
+SADECE şu biçimde geçerli JSON dizisi döndür, başka hiçbir metin ekleme:
+[{"soru":"...","secenekler":["A şıkkı","B şıkkı","C şıkkı","D şıkkı","E şıkkı"],"dogru":"C","aciklama":"..."}]`;
+}
+
+async function copyPrompt(){
+  const t=promptText();
+  try{
+    await navigator.clipboard.writeText(t);
+    toast('Metin kopyalandı — Gemini uygulamasına yapıştır');
+  }catch(e){
+    const ta=document.createElement('textarea');
+    ta.value=t; ta.style.cssText='position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); toast('Metin kopyalandı'); }
+    catch(_){ toast('Kopyalanamadı — metni elle seç',true); }
+    ta.remove();
+  }
+}
+
+function usePasted(){
+  const raw=$('p-in').value.trim();
+  if(!raw) return toast('Önce cevabı yapıştır',true);
+  try{
+    aiDraft=parseAI(raw); aiDrop.clear();
+    if(!aiDraft.length) throw new Error('Soru bulunamadı');
+    drawAIDraft();
+    $('a-out').scrollIntoView({block:'nearest'});
+    toast(aiDraft.length+' soru okundu — kontrol et');
+  }catch(e){
+    toast('Okunamadı: '+e.message+' — cevabın tamamını yapıştırdığından emin ol',true);
+  }
+}
+
 function enterAI(){
   provChanged();
-  if(!$('a-lesson').value) $('a-lesson').value=$('f-lesson').value||'Kimya';
-  if(!$('a-topic').value)  $('a-topic').value=$('f-topic').value||'';
+  const L=$('f-lesson').value||'Kimya', T=$('f-topic').value||'';
+  if(!$('a-lesson').value) $('a-lesson').value=L;
+  if(!$('a-topic').value)  $('a-topic').value=T;
+  if(!$('p-lesson').value) $('p-lesson').value=L;
+  if(!$('p-topic').value)  $('p-topic').value=T;
 }
 
 /* ---- istek gövdeleri ---- */
@@ -923,8 +1035,8 @@ async function askAI(prov,model,key,prompt){
     opt={method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
       body:JSON.stringify({model,messages:[{role:'user',content:prompt}]})};
   } else {
-    url='https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key);
-    opt={method:'POST',headers:{'Content-Type':'application/json'},
+    url='https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent';
+    opt={method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
       body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})};
   }
   const r=await fetch(url,opt);
