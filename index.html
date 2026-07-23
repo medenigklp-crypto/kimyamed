@@ -869,6 +869,7 @@ function preview(){
   if(!qs.length){ el.style.display='none'; return; }
   el.style.display='block';
   const c=cfgNow();
+  reflowText(c);
   const p=layout(qs,c);
   const dag=p.map(x=>x.count);
   const ayni=dag.every(v=>v===dag[0]);
@@ -1152,9 +1153,11 @@ function drawAIDraft(){
 function useAI(){
   const keep=aiDraft.filter((_,i)=>!aiDrop.has(i));
   if(!keep.length) return;
+  const cw=colWidthMm(cfgNow());
   keep.forEach(q=>{
-    const im=renderQuestion(q);
-    qs.push({id:'ai'+Date.now()+Math.random(),img:im.img,w:im.w,h:im.h,
+    const im=renderQuestion(q,cw);
+    qs.push({id:'ai'+Date.now()+Math.random(),img:im.img,w:im.w,h:im.h,cw,
+      src:{text:q.text,options:q.options,correct:q.correct},
       pt:0,ans:LET[q.correct],tags:['yapay zeka']});
   });
   aiDraft=[]; aiDrop.clear(); $('a-out').innerHTML='';
@@ -1163,53 +1166,88 @@ function useAI(){
   go('set');
 }
 
-/* ---- metni görsele çevir (Türkçe karakterler için canvas) ---- */
-function renderQuestion(q){
-  const W=1240, PADX=26, PADT=22;
-  const F1='600 34px -apple-system,"Segoe UI",Roboto,Arial,sans-serif';
-  const F2='30px -apple-system,"Segoe UI",Roboto,Arial,sans-serif';
-  const LH1=46, LH2=42, GAP=14;
+/* ---- metni görsele çevir ----
+   Ölçüler PUNTO üzerinden hesaplanır: görsel, basılacağı sütun
+   genişliğine göre üretilir; böylece kâğıtta 10,5 punto çıkar. */
+const PPM=12;               /* px / mm  (~305 dpi, baskı için yeterli) */
+const PT_STEM=10.5;         /* soru kökü punto */
+const PT_OPT=10;            /* şık punto */
+const LINE=1.55;            /* satır aralığı çarpanı */
+
+function ptToPx(pt){ return Math.round(pt/72*25.4*PPM); }
+
+function renderQuestion(q,colWmm){
+  const colW = colWmm || 88;
+  const W = Math.round(colW*PPM);
+  const PADX = Math.round(2.2*PPM), PADY = Math.round(2.4*PPM);
+  const f1 = ptToPx(PT_STEM), f2 = ptToPx(PT_OPT);
+  const LH1 = Math.round(f1*LINE), LH2 = Math.round(f2*LINE);
+  const GAP = Math.round(f1*0.55);      /* kök ile şıklar arası */
+  const OGAP = Math.round(f2*0.42);     /* şıklar arası */
+  const FAM = '-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
+  const F1 = '600 '+f1+'px '+FAM;
+  const F2 = f2+'px '+FAM;
+  const FL = '600 '+f2+'px '+FAM;       /* A) B) harfleri */
+
   const c=document.createElement('canvas'), g=c.getContext('2d');
+  const IND = Math.round(f2*1.55);      /* şık girintisi */
 
   const wrap=(text,font,maxW)=>{
     g.font=font;
     const out=[];
     String(text).split('\n').forEach(par=>{
       let line='';
-      par.split(/\s+/).forEach(w=>{
+      par.split(/\s+/).filter(Boolean).forEach(w=>{
         const t=line?line+' '+w:w;
         if(g.measureText(t).width>maxW && line){ out.push(line); line=w; }
         else line=t;
       });
       out.push(line);
     });
-    return out;
+    return out.length?out:[''];
   };
 
-  const maxW=W-PADX*2;
-  const stem=wrap(q.text,F1,maxW);
-  const opts=q.options.map(o=>wrap(o,F2,maxW-46));
-  let h=PADT+stem.length*LH1+GAP;
-  opts.forEach(o=>h+=o.length*LH2+6);
-  h+=PADT;
+  const stemW=W-PADX*2;
+  const optW=W-PADX*2-IND;
+  const stem=wrap(q.text,F1,stemW);
+  const opts=q.options.map(o=>wrap(o,F2,optW));
+
+  let h=PADY+stem.length*LH1+GAP;
+  opts.forEach(o=>{ h+=o.length*LH2+OGAP; });
+  h+=PADY-OGAP;
 
   c.width=W; c.height=Math.round(h);
-  g.fillStyle='#fff'; g.fillRect(0,0,W,h);
-  g.textBaseline='top'; g.fillStyle='#111';
+  g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+  g.textBaseline='top';
 
-  let y=PADT;
-  g.font=F1;
+  let y=PADY;
+  g.fillStyle='#111'; g.font=F1;
   stem.forEach(l=>{ g.fillText(l,PADX,y); y+=LH1; });
   y+=GAP;
-  g.font=F2;
+
   opts.forEach((lines,k)=>{
-    g.fillStyle='#111'; g.font='600 30px -apple-system,"Segoe UI",Roboto,Arial,sans-serif';
+    g.font=FL; g.fillStyle='#111';
     g.fillText(LET[k]+')',PADX,y);
     g.font=F2; g.fillStyle='#1a1a1a';
-    lines.forEach((l,li)=>{ g.fillText(l,PADX+46,y+li*LH2); });
-    y+=lines.length*LH2+6;
+    lines.forEach((l,li)=>{ g.fillText(l,PADX+IND,y+li*LH2); });
+    y+=lines.length*LH2+OGAP;
   });
-  return {img:c.toDataURL('image/jpeg',0.92),w:c.width,h:c.height};
+  return {img:c.toDataURL('image/jpeg',0.94),w:c.width,h:c.height};
+}
+
+/* metin tabanlı soruları, basılacak sütun genişliğine göre yeniden üret */
+function colWidthMm(cfg){
+  const W=PAGE.w-PAGE.m*2;
+  return cfg.cols===2 ? (W-GAP)/2 : W;
+}
+function reflowText(cfg){
+  const cw=colWidthMm(cfg);
+  qs.forEach(q=>{
+    if(!q.src) return;                     /* yalnızca metinden üretilenler */
+    if(q.cw===cw) return;                  /* zaten doğru genişlikte */
+    const im=renderQuestion(q.src,cw);
+    q.img=im.img; q.w=im.w; q.h=im.h; q.cw=cw;
+  });
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -1322,7 +1360,7 @@ async function saveBank(){
       let n=0;
       for(const q of qs){
         await DB.put('bank',{id:'q_'+Date.now()+'_'+(n++)+Math.random().toString(36).slice(2,6),
-          img:q.img,w:q.w,h:q.h,ans:q.ans||'',lesson:ders,topic:konu,tags,ts:Date.now()});
+          img:q.img,w:q.w,h:q.h,src:q.src||null,cw:q.cw||0,ans:q.ans||'',lesson:ders,topic:konu,tags,ts:Date.now()});
       }
       closeModal(); toast(qs.length+' soru "'+ders+' · '+konu+'" olarak kaydedildi');
     });
@@ -1456,7 +1494,7 @@ function selAllBank(){
 
 function useBank(){
   const chosen=bankItems.filter(q=>bankSel.has(q.id));
-  chosen.forEach(q=>qs.push({id:'b'+Date.now()+Math.random(),img:q.img,w:q.w,h:q.h,pt:0,ans:q.ans||'',tags:q.tags||[]}));
+  chosen.forEach(q=>qs.push({id:'b'+Date.now()+Math.random(),img:q.img,w:q.w,h:q.h,src:q.src||null,cw:q.cw||0,pt:0,ans:q.ans||'',tags:q.tags||[]}));
   bankSel.clear();
   drawTray();
   toast(chosen.length+' soru teste eklendi');
@@ -1476,14 +1514,14 @@ function saveTestDialog(){
     const name=v[0]||'Test';
     await DB.put('tests',{id:(editingTest?editingTest.id:'t_'+Date.now()),name,
       lesson:$('f-lesson').value.trim(),date:new Date().toLocaleDateString('tr-TR'),
-      ts:Date.now(),qs:qs.map(q=>({img:q.img,w:q.w,h:q.h,pt:q.pt||0,ans:q.ans||''})),
+      ts:Date.now(),qs:qs.map(q=>({img:q.img,w:q.w,h:q.h,src:q.src||null,cw:q.cw||0,pt:q.pt||0,ans:q.ans||''})),
       cfg:cfgNow()});
     if(editingTest) editingTest.name=name;
     closeModal(); toast('“'+name+'” kaydedildi');
   });
 }
 function openTest(t,edit){
-  qs=t.qs.map(q=>({id:'t'+Math.random(),img:q.img,w:q.w,h:q.h,pt:q.pt||0,ans:q.ans||''}));
+  qs=t.qs.map(q=>({id:'t'+Math.random(),img:q.img,w:q.w,h:q.h,src:q.src||null,cw:q.cw||0,pt:q.pt||0,ans:q.ans||''}));
   if(t.cfg){
     const c=t.cfg;
     const set=(id,v)=>{const e=$(id);if(e&&v!=null)e.value=v;};
@@ -1775,6 +1813,7 @@ function build(){
     if(!qs.length) return toast('Hiç soru seçilmemiş',true);
     const cfg=cfgNow();
     CFG=cfg;
+    reflowText(cfg);
     HDR=headerImage(cfg);
 
     /* kitapçıkları hazırla: her biri farklı sıra ama aynı sorular */
