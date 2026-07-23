@@ -630,6 +630,12 @@ input,select,textarea{font:inherit}
             <option value="4">Dört sütun</option>
           </select>
         </div>
+        <div class="f"><label>Yerleşim</label>
+          <select id="f-fill">
+            <option value="denge" selected>Dengeli — sayfalara eşit dağıt</option>
+            <option value="siki">Sıkı — sayfayı sonuna kadar doldur</option>
+          </select>
+        </div>
         <div class="f"><label>Sayfa başına üst sınır</label>
           <select id="f-max">
             <option value="0" selected>Sığdığı kadar</option>
@@ -1207,7 +1213,7 @@ function fillSettings(){
   drawEditBar();
   if(!$('f-date').value) $('f-date').value=new Date().toLocaleDateString('tr-TR');
   spread();
-  ['f-cols','f-max','f-sol','f-info','f-school','f-lesson','f-teacher','f-class','f-book','f-sep','f-vsep','f-gutter'].forEach(id=>{
+  ['f-cols','f-max','f-sol','f-info','f-school','f-lesson','f-teacher','f-class','f-book','f-sep','f-vsep','f-gutter','f-fill'].forEach(id=>{
     const e=$(id); if(e && !e._w){ e._w=1;
       e.addEventListener('change',()=>{ preview(); saveTmpl(); });
       e.addEventListener('input',saveTmpl);
@@ -1235,33 +1241,13 @@ async function preview(){
   const ayni=dag.every(v=>v===dag[0]);
   el.innerHTML='<b>'+p.length+' sayfa</b> · '+
     (ayni?('her sayfada '+dag[0]+' soru'):('dağılım '+dag.join('+')))+
+    ' · '+c.cols+' sütun'+
     (p.scale<0.99?(' · görsel %'+Math.round(p.scale*100)):'');
-  /* daha az sayfa mümkün mü? */
-  const dene=[];
-  if(c.sol>0){
-    const az=layout(qs,{...c,sol:Math.max(0,c.sol-8)});
-    if(az.length<p.length) dene.push('çözüm boşluğunu bir kademe azalt → '+az.length+' sayfa');
-  }
-  if(c.cols===1){
-    const ik=layout(qs,{...c,cols:2});
-    if(ik.length<p.length) dene.push('iki sütuna geç → '+ik.length+' sayfa');
-  }
-  if(c.max>0){
-    const sinirsiz=layout(qs,{...c,max:0});
-    if(sinirsiz.length<p.length) dene.push('üst sınırı kaldır → '+sinirsiz.length+' sayfa');
-  }
-  if(dene.length) el.innerHTML+='<span class="tip">Daha az sayfa: '+dene[0]+'</span>';
-}
-
-let picTarget=null;
-function pickPic(q){
-  if(q.src.image){
-    if(confirm('Bu sorudaki görsel kaldırılsın mı?')){
-      q.src.image=null; q.cw=null; drawRows(); preview(); toast('Görsel kaldırıldı');
-    }
-    return;
-  }
-  picTarget=q; $('in-pic').click();
+  /* diğer sütun seçenekleri kaç sayfa yapardı */
+  const alt=[1,2,3,4].filter(n=>n!==c.cols)
+    .map(n=>n+' sütun: '+layout(qs,{...c,cols:n}).length)
+    .join('  ·  ');
+  el.innerHTML+='<span class="tip">'+alt+' sayfa</span>';
 }
 
 function drawRows(){
@@ -1977,7 +1963,7 @@ function openTest(t,edit){
     set('f-school',c.school);set('f-lesson',c.lesson);set('f-class',c.cls);
     set('f-topic',c.topic);set('f-teacher',c.teacher);set('f-kind',c.kind);
     set('f-cols',c.cols);set('f-sol',c.sol);set('f-max',c.max);
-    set('f-book',c.book);set('f-sep',c.sep);set('f-vsep',c.vsep);set('f-gutter',c.gutter);
+    set('f-book',c.book);set('f-sep',c.sep);set('f-vsep',c.vsep);set('f-gutter',c.gutter);set('f-fill',c.fill);
     $('f-info').checked=!!c.info;$('f-pts').checked=!!c.pts;$('f-key').checked=!!c.key;
     $('f-optic').checked=!!c.optic;$('f-qr').checked=!!c.qr;
   }
@@ -2110,6 +2096,7 @@ function layout(list,cfg){
   const nat=packNatural(list,cfg,colW);
 
   /* 2) aynı sayfa sayısında eşitlenebiliyor mu? */
+  if(cfg.fill==='siki') return nat;          /* sıkı: sayfayı sonuna kadar doldur */
   const counts=nat.map(p=>p.count);
   const dengeli=counts.every(c=>c===counts[0]);
   if(!dengeli && nat.length>1){
@@ -2272,6 +2259,7 @@ function cfgNow(){
     date:$('f-date').value.trim(), cols:parseInt($('f-cols').value)||1,
     sol:parseInt($('f-sol').value)||0, max:parseInt($('f-max').value)||0,
     sep:$('f-sep').value, vsep:$('f-vsep').value, gutter:$('f-gutter').value.trim(),
+    fill:$('f-fill').value,
     info:$('f-info').checked, pts:$('f-pts').checked, key:$('f-key').checked,
     book:parseInt($('f-book').value)||1, optic:$('f-optic').checked, qr:$('f-qr').checked
   };
