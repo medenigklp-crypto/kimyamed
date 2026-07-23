@@ -115,6 +115,9 @@ input,select{font:inherit}
   border-radius:12px;padding:8px 10px;margin-bottom:7px}
 .qrow img{width:46px;height:46px;object-fit:contain;background:var(--bg);border-radius:7px;flex-shrink:0}
 .qrow .qn{font-weight:700;font-size:12px;color:var(--soft);min-width:24px}
+.qrow .picbtn{width:34px;height:34px;border-radius:9px;background:var(--bg);font-size:14px;
+  border:1.5px solid var(--line);flex-shrink:0}
+.qrow .picbtn.has{background:rgba(67,160,71,.15);border-color:var(--gr)}
 .qrow .mv{display:flex;gap:4px;margin-left:auto}
 .qrow .mv button{width:30px;height:30px;border-radius:50%;background:var(--bg);font-size:14px;font-weight:700}
 .ans{display:flex;gap:4px}
@@ -142,6 +145,10 @@ input,select{font:inherit}
 .mt.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .pasteinfo{background:#EEF7FF;border:1px solid #BBDFFB;border-radius:12px;padding:12px;
   font-size:13px;line-height:1.55;color:#0D4F73;margin-bottom:4px}
+.applinks{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.applinks a{border:1.5px solid var(--line);border-radius:999px;padding:7px 14px;font-size:12.5px;
+  font-weight:700;color:var(--ink);text-decoration:none;background:var(--w)}
+.applinks a:active{background:var(--bg)}
 .pastehint{font-size:12px;color:var(--soft);margin:9px 0 0;line-height:1.55}
 #p-in{width:100%;padding:12px;border:1.5px solid var(--line);border-radius:12px;
   font-size:13px;font-family:ui-monospace,monospace;outline:none;background:var(--w);resize:vertical}
@@ -373,8 +380,15 @@ input,select{font:inherit}
         </div>
 
         <div id="paste-pane">
-          <div class="pasteinfo">Anahtar gerekmez. Aboneliğin olan <b>Gemini / ChatGPT / Claude</b>
-            uygulamasında hazır metni yapıştır, gelen cevabı buraya geri yapıştır.</div>
+          <div class="pasteinfo">Anahtar gerekmez. <b>Hangi yapay zekayı kullanırsan kullan</b> —
+            hazır metni oraya yapıştır, gelen cevabı buraya geri yapıştır.</div>
+          <div class="applinks">
+            <a href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini</a>
+            <a href="https://chatgpt.com" target="_blank" rel="noopener">ChatGPT</a>
+            <a href="https://claude.ai/new" target="_blank" rel="noopener">Claude</a>
+            <a href="https://copilot.microsoft.com" target="_blank" rel="noopener">Copilot</a>
+            <a href="https://chat.deepseek.com" target="_blank" rel="noopener">DeepSeek</a>
+          </div>
           <div class="sec">1 · Ne istiyorsun</div>
           <div class="r2">
             <div class="f"><label>Ders</label><input id="p-lesson" placeholder="Kimya"/></div>
@@ -392,8 +406,10 @@ input,select{font:inherit}
           </div>
           <div class="sec">2 · Metni kopyala</div>
           <button class="big" style="background:var(--cy)" onclick="copyPrompt()">📋 Hazır metni kopyala</button>
-          <div class="pastehint">Kopyaladıktan sonra Gemini uygulamasını aç, sohbete yapıştır ve gönder.
-            Gelen cevabın <b>tamamını</b> kopyalayıp aşağıya yapıştır.</div>
+          <div class="pastehint">Kopyaladıktan sonra yapay zeka uygulamasını aç, sohbete yapıştır ve gönder.
+            Gelen cevabın <b>tamamını</b> kopyalayıp aşağıya yapıştır.<br/>
+            Şekilli soru gerekiyorsa: soruyu metin olarak ürettir, sonra soru listesinde
+            <b>🖼</b> düğmesiyle grafiği kendin ekle.</div>
           <div class="sec">3 · Cevabı yapıştır</div>
           <textarea id="p-in" rows="5" placeholder='Buraya yapıştır: [{"soru":"…"}]'></textarea>
           <button class="big" onclick="usePasted()">Soruları oku →</button>
@@ -560,6 +576,7 @@ input,select{font:inherit}
 <input type="file" id="in-pdf" accept="application/pdf" multiple hidden/>
 <input type="file" id="in-img" accept="image/*" multiple hidden/>
 <input type="file" id="in-backup" accept="application/json,.kmyd" hidden/>
+<input type="file" id="in-pic" accept="image/*" hidden/>
 <div id="modal"><div id="mbox">
   <h3 id="mtitle">Kaydet</h3>
   <input id="m1" placeholder=""/>
@@ -864,12 +881,12 @@ function spread(){
   preview();
   drawEditBar();
 }
-function preview(){
+async function preview(){
   const el=$('live'); if(!el) return;
   if(!qs.length){ el.style.display='none'; return; }
   el.style.display='block';
   const c=cfgNow();
-  reflowText(c);
+  await reflowText(c);
   const p=layout(qs,c);
   const dag=p.map(x=>x.count);
   const ayni=dag.every(v=>v===dag[0]);
@@ -893,6 +910,17 @@ function preview(){
   if(dene.length) el.innerHTML+='<span class="tip">Daha az sayfa: '+dene[0]+'</span>';
 }
 
+let picTarget=null;
+function pickPic(q){
+  if(q.src.image){
+    if(confirm('Bu sorudaki görsel kaldırılsın mı?')){
+      q.src.image=null; q.cw=null; drawRows(); preview(); toast('Görsel kaldırıldı');
+    }
+    return;
+  }
+  picTarget=q; $('in-pic').click();
+}
+
 function drawRows(){
   const w=$('qrows'); w.innerHTML='';
   $('setcnt').textContent=qs.length;
@@ -908,6 +936,14 @@ function drawRows(){
       b.onclick=()=>{ q.ans = q.ans===L?'':L; drawRows(); };
       a.appendChild(b);
     });
+    if(q.src){
+      const pb=document.createElement('button');
+      pb.className='picbtn'+(q.src.image?' has':'');
+      pb.textContent=q.src.image?'🖼 ✓':'🖼';
+      pb.title='Görsel ekle';
+      pb.onclick=()=>pickPic(q);
+      r.appendChild(pb);
+    }
     const mv=document.createElement('div'); mv.className='mv';
     const up=document.createElement('button'); up.textContent='↑';
     up.onclick=()=>{ if(i>0){ [qs[i-1],qs[i]]=[qs[i],qs[i-1]]; drawRows(); } };
@@ -978,7 +1014,7 @@ Kurallar:
 - Sayısal sorularda hesabı adım adım kendin doğrula; doğru cevap mutlaka seçenekler arasında olsun.
 - Gerekli atom kütlelerini soru içinde ver (örn. "C:12, O:16").
 - Alt/üst simgeleri Unicode yaz: H₂O, CO₂, 10⁻³, Ca²⁺.
-- Şekil, grafik veya tablo gerektiren soru YAZMA.
+- Şekil veya grafik gerektiren soru yazma; basit tablo gerekiyorsa metin içinde satır satır yaz.
 - "aciklama" alanına doğru cevabın kısa gerekçesini yaz.
 
 SADECE şu biçimde geçerli JSON dizisi döndür, başka hiçbir metin ekleme:
@@ -1093,7 +1129,7 @@ Kurallar:
 - Sayısal sorularda hesabı ADIM ADIM kendin doğrula; doğru cevap mutlaka seçenekler arasında olsun.
 - Gerekli atom kütlelerini soru içinde ver (örn. "C:12, O:16").
 - Alt/üst simgeleri Unicode yaz: H₂O, CO₂, 10⁻³, Ca²⁺.
-- Şekil, grafik veya tablo gerektiren soru YAZMA (metin olarak basılacak).
+- Şekil veya grafik gerektiren soru yazma; ama basit tablo/veri gerekiyorsa soru metninin içinde satır satır yazabilirsin.
 - "aciklama" alanına doğru cevabın kısa gerekçesini yaz.
 
 SADECE şu biçimde geçerli JSON dizisi döndür, başka hiçbir metin ekleme:
@@ -1176,7 +1212,19 @@ const LINE=1.55;            /* satır aralığı çarpanı */
 
 function ptToPx(pt){ return Math.round(pt/72*25.4*PPM); }
 
-function renderQuestion(q,colWmm){
+const imgCache={};
+function ensureImg(url){
+  if(!url) return Promise.resolve(null);
+  if(imgCache[url]) return Promise.resolve(imgCache[url]);
+  return new Promise(res=>{
+    const im=new Image();
+    im.onload=()=>{ imgCache[url]=im; res(im); };
+    im.onerror=()=>res(null);
+    im.src=url;
+  });
+}
+
+function renderQuestion(q,colWmm,pic){
   const colW = colWmm || 88;
   const W = Math.round(colW*PPM);
   const PADX = Math.round(2.2*PPM), PADY = Math.round(2.4*PPM);
@@ -1212,7 +1260,17 @@ function renderQuestion(q,colWmm){
   const stem=wrap(q.text,F1,stemW);
   const opts=q.options.map(o=>wrap(o,F2,optW));
 
+  /* varsa görsel: sütun genişliğinin %92'sine sığdırılır */
+  let picW=0,picH=0;
+  if(pic&&pic.width){
+    picW=Math.round((W-PADX*2)*0.92);
+    picH=Math.round(picW*(pic.height/pic.width));
+    const cap=Math.round(70*PPM);        /* en fazla 70 mm yükseklik */
+    if(picH>cap){ picH=cap; picW=Math.round(picH*(pic.width/pic.height)); }
+  }
+
   let h=PADY+stem.length*LH1+GAP;
+  if(picH) h+=picH+Math.round(f1*0.5);
   opts.forEach(o=>{ h+=o.length*LH2+OGAP; });
   h+=PADY-OGAP;
 
@@ -1224,6 +1282,12 @@ function renderQuestion(q,colWmm){
   g.fillStyle='#111'; g.font=F1;
   stem.forEach(l=>{ g.fillText(l,PADX,y); y+=LH1; });
   y+=GAP;
+
+  if(picH){
+    const px=Math.round((W-picW)/2);
+    g.drawImage(pic,px,y,picW,picH);
+    y+=picH+Math.round(f1*0.5);
+  }
 
   opts.forEach((lines,k)=>{
     g.font=FL; g.fillStyle='#111';
@@ -1240,14 +1304,16 @@ function colWidthMm(cfg){
   const W=PAGE.w-PAGE.m*2;
   return cfg.cols===2 ? (W-GAP)/2 : W;
 }
-function reflowText(cfg){
+async function reflowText(cfg){
   const cw=colWidthMm(cfg);
-  qs.forEach(q=>{
-    if(!q.src) return;                     /* yalnızca metinden üretilenler */
-    if(q.cw===cw) return;                  /* zaten doğru genişlikte */
-    const im=renderQuestion(q.src,cw);
-    q.img=im.img; q.w=im.w; q.h=im.h; q.cw=cw;
-  });
+  for(const q of qs){
+    if(!q.src) continue;                       /* yalnızca metinden üretilenler */
+    const key=cw+'|'+(q.src.image?'p':'-');
+    if(q.cw===key) continue;                   /* zaten güncel */
+    const pic=await ensureImg(q.src.image);
+    const im=renderQuestion(q.src,cw,pic);
+    q.img=im.img; q.w=im.w; q.h=im.h; q.cw=key;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -1309,6 +1375,31 @@ async function exportBackup(){
     toast(bank.length+' soru · '+tests.length+' test yedeklendi');
   }catch(e){ toast('Yedek oluşturulamadı: '+e.message,true); }
 }
+
+$('in-pic').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value='';
+  if(!f||!picTarget) return;
+  try{
+    const url=await new Promise((res,rej)=>{
+      const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(f);
+    });
+    /* büyük fotoğrafı küçült: en fazla 1400 px */
+    const im=new Image(); await new Promise(r=>{ im.onload=r; im.src=url; });
+    let out=url;
+    if(im.width>1400){
+      const c=document.createElement('canvas');
+      c.width=1400; c.height=Math.round(1400*(im.height/im.width));
+      const g=c.getContext('2d'); g.imageSmoothingQuality='high';
+      g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+      g.drawImage(im,0,0,c.width,c.height);
+      out=c.toDataURL('image/jpeg',0.9);
+    }
+    picTarget.src.image=out; picTarget.cw=null;
+    picTarget=null;
+    drawRows(); preview();
+    toast('Görsel eklendi');
+  }catch(err){ toast('Görsel eklenemedi',true); }
+};
 
 $('in-backup').onchange=async e=>{
   const f=e.target.files[0]; if(!f) return;
@@ -1808,12 +1899,12 @@ function shuffleSeeded(arr,seed){
   return a;
 }
 
-function build(){
+async function build(){
   try{
     if(!qs.length) return toast('Hiç soru seçilmemiş',true);
     const cfg=cfgNow();
     CFG=cfg;
-    reflowText(cfg);
+    await reflowText(cfg);
     HDR=headerImage(cfg);
 
     /* kitapçıkları hazırla: her biri farklı sıra ama aynı sorular */
