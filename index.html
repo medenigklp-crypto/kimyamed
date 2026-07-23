@@ -476,6 +476,9 @@ input,select,textarea{font:inherit}
             <a href="https://claude.ai/new" target="_blank" rel="noopener">Claude</a>
             <a href="https://copilot.microsoft.com" target="_blank" rel="noopener">Copilot</a>
             <a href="https://chat.deepseek.com" target="_blank" rel="noopener">DeepSeek</a>
+            <a href="https://www.kimi.com" target="_blank" rel="noopener">Kimi</a>
+            <a href="https://chat.qwen.ai" target="_blank" rel="noopener">Qwen</a>
+            <a href="https://manus.im" target="_blank" rel="noopener">Manus</a>
           </div>
           <div class="sec">1 · Ne istiyorsun</div>
           <div class="r2">
@@ -507,9 +510,11 @@ input,select,textarea{font:inherit}
         <div class="sec">Model</div>
         <div class="f"><label>Sağlayıcı</label>
           <select id="a-prov" onchange="provChanged()">
+            <option value="gemini">Gemini · Google</option>
             <option value="claude">Claude · Anthropic</option>
             <option value="openai">ChatGPT · OpenAI</option>
-            <option value="gemini">Gemini · Google</option>
+            <option value="kimi">Kimi · Moonshot</option>
+            <option value="qwen">Qwen · Alibaba</option>
           </select>
         </div>
         <div class="f"><label>Model adı</label><input id="a-model" placeholder="model"/></div>
@@ -1056,12 +1061,21 @@ function drawRows(){
    yerleşimi, PDF, kitapçık ve optik sistemi aynen çalışır.
    ═══════════════════════════════════════════════════════════ */
 const PROV={
-  claude:{name:'Claude',model:'claude-sonnet-5',keyph:'sk-ant-…',
-    url:'https://console.anthropic.com/settings/keys'},
-  openai:{name:'ChatGPT',model:'gpt-4o',keyph:'sk-…',
-    url:'https://platform.openai.com/api-keys'},
-  gemini:{name:'Gemini',model:'gemini-2.5-flash',keyph:'AIza…',
-    url:'https://aistudio.google.com/app/apikey'}
+  claude:{name:'Claude',kind:'claude',model:'claude-sonnet-5',keyph:'sk-ant-…',
+    url:'https://console.anthropic.com/settings/keys',
+    api:'https://api.anthropic.com/v1/messages'},
+  openai:{name:'ChatGPT',kind:'openai',model:'gpt-4o',keyph:'sk-…',
+    url:'https://platform.openai.com/api-keys',
+    api:'https://api.openai.com/v1/chat/completions'},
+  gemini:{name:'Gemini',kind:'gemini',model:'gemini-2.5-flash',keyph:'AIza…',
+    url:'https://aistudio.google.com/app/apikey',
+    api:'https://generativelanguage.googleapis.com/v1beta/models/'},
+  kimi:{name:'Kimi',kind:'openai',model:'kimi-k3',keyph:'sk-…',
+    url:'https://platform.moonshot.ai',
+    api:'https://api.moonshot.ai/v1/chat/completions'},
+  qwen:{name:'Qwen',kind:'openai',model:'qwen-plus',keyph:'sk-…',
+    url:'https://bailian.console.alibabacloud.com',
+    api:'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions'}
 };
 const KEYS='kimyamed_keys';
 function getKeys(){ try{return JSON.parse(localStorage.getItem(KEYS)||'{}');}catch(_){return {};} }
@@ -1075,9 +1089,15 @@ function provChanged(){
   $('a-key').value=saved.key||'';
   $('a-key').placeholder=cfg.keyph;
   $('a-model').value=saved.model||cfg.model;
-  const tip = p==='gemini'
-    ? '<br/><b>Ücretsiz</b> başlayabilirsin: kart gerekmez. Ücretsiz katmanda <b>gemini-2.5-flash</b> çalışır (günde ~500 istek).'
-    : '<br/>Hesabına önce <b>kredi yüklemen</b> gerekir; abonelik API\'yi kapsamaz.';
+  const tips={
+    gemini:'<b>Ücretsiz</b> başlayabilirsin, kart gerekmez (günde ~500 istek).',
+    claude:'Hesabına önce <b>kredi yüklemen</b> gerekir; abonelik API\'yi kapsamaz.',
+    openai:'Hesabına önce <b>kredi yüklemen</b> gerekir; abonelik API\'yi kapsamaz.',
+    kimi:'Anahtar çalışması için <b>en az 1 $</b> yüklemen gerekir.',
+    qwen:'Alibaba Cloud Model Studio\'dan anahtar alınır; yeni hesaplara deneme kotası verilir.'
+  };
+  const tip='<br/>'+(tips[p]||'')+
+    '<br/><span style="opacity:.75">Tarayıcı engellerse <b>Kopyala‑yapıştır</b> sekmesini kullan.</span>';
   $('keyinfo').innerHTML='Anahtarın yalnızca <b>bu telefonda</b> saklanır, hiçbir yere gönderilmez.<br/>'+
     'Anahtar sayfası: <a href="'+cfg.url+'" target="_blank" rel="noopener">'+cfg.url.replace('https://','')+'</a>'+tip;
 }
@@ -1154,18 +1174,17 @@ function enterAI(){
 
 /* ---- istek gövdeleri ---- */
 async function askAI(prov,model,key,prompt){
-  let url,opt;
-  if(prov==='claude'){
-    url='https://api.anthropic.com/v1/messages';
+  const cfg=PROV[prov], kind=cfg.kind;
+  let url=cfg.api,opt;
+  if(kind==='claude'){
     opt={method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,
       'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify({model,max_tokens:4000,messages:[{role:'user',content:prompt}]})};
-  } else if(prov==='openai'){
-    url='https://api.openai.com/v1/chat/completions';
+  } else if(kind==='openai'){
     opt={method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
-      body:JSON.stringify({model,messages:[{role:'user',content:prompt}]})};
+      body:JSON.stringify({model,max_tokens:4000,messages:[{role:'user',content:prompt}]})};
   } else {
-    url='https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent';
+    url=cfg.api+model+':generateContent';
     opt={method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},
       body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})};
   }
@@ -1175,8 +1194,8 @@ async function askAI(prov,model,key,prompt){
     const m=(j&&j.error&&(j.error.message||j.error.status))||('HTTP '+r.status);
     throw new Error(m);
   }
-  if(prov==='claude') return (j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n');
-  if(prov==='openai') return j.choices[0].message.content;
+  if(kind==='claude') return (j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n');
+  if(kind==='openai') return j.choices[0].message.content;
   return (j.candidates[0].content.parts||[]).map(p=>p.text).join('\n');
 }
 
@@ -1240,7 +1259,7 @@ SADECE şu biçimde geçerli JSON dizisi döndür, başka hiçbir metin ekleme:
     toast(aiDraft.length+' soru üretildi — kontrol et');
   }catch(e){
     let m=e.message||'bilinmeyen hata';
-    if(/Failed to fetch|NetworkError/i.test(m)) m='Bağlantı kurulamadı. Anahtarı ve internet bağlantını kontrol et.';
+    if(/Failed to fetch|NetworkError|CORS/i.test(m)) m=PROV[prov].name+' tarayıcıdan doğrudan erişime izin vermedi. Kopyala‑yapıştır sekmesini kullan — orası her zaman çalışır.';
     if(/401|invalid.*key|API key/i.test(m)) m='API anahtarı geçersiz görünüyor.';
     if(/429|rate/i.test(m)) m='İstek sınırına takıldın, biraz bekleyip tekrar dene.';
     if(/credit|quota|billing/i.test(m)) m='Hesabında kredi/kota kalmamış görünüyor.';
